@@ -164,7 +164,7 @@ def getHeadlineFinding(df):
     return {
         "rates"     :   table["attrition %"].unstack(),
         "counts"    :   table["employees"].unstack(),
-        "standount" :   standout,
+        "standout" :   standout,
     }  
 
 
@@ -178,7 +178,7 @@ def plotHeadline(finding, average):
     rates[["Overtime", "No overtime"]].plot.bar(ax=ax, rot=0, color=["#F29400", "#999F9E"])
     for bars, column in zip(ax.containers, ["Yes", "No"]):
         labels  =   [f"{bar.get_height():.1f}%\nn={n}" for bar, n in zip(bars, finding["counts"][column])]
-        ax.bar_label(bars, label_type=labels, padding=2, fontsize=8)
+        ax.bar_label(bars, labels=labels, padding=2, fontsize=8)
 
     ax.axhline(average, color="#4D4D4D", linestyle="--", zorder=0, label=f"Company average {average:.1f}%")
     ax.set_title("Attrition by job level and overtime")
