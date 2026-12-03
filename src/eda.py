@@ -1,7 +1,11 @@
 import  pandas              as pd
 import matplotlib.pyplot    as plt
 
-from pathlib import Path
+from pathlib                import Path
+from sklearn.cluster        import KMeans
+from sklearn.preprocessing  import StandardScaler
+
+
 
 DATA_PATH           =   Path(__file__).resolve().parent.parent / "data" / "emp_attrition.csv"
 DROP_COLUMNS        =   ["EmployeeCount", "Over18", "StandardHours"]
@@ -9,6 +13,8 @@ NUMERIC_COLUMNS     =   ["Age", "MonthlyIncome", "YearsAtCompany", "DistanceFrom
 CATEGORICAL_COLUMNS =   ["Department", "JobRole", "Gender", "MaritalStatus", "OverTime"]
 PATTERN_COLUMNS     =   ["JobRole", "OverTime", "Department", "BusinessTravel", "StockOptionLevel", "TenureBand", "IncomeBand", "AgeBand", "Gender", "MaritalStatus"]
 ORDERED_COLUMNS     =   ["StockOptionLevel", "TenureBand", "IncomeBand", "AgeBand"]
+SEGMENT_COUNT       =   3
+
 
 
 #   ----- Data -----
@@ -74,6 +80,49 @@ def plotAttrition(table, title, average):
     ax.legend(loc="lower right")
     fig.tight_layout()
     return fig
+
+
+
+def plotHeadline(finding, average):
+    """
+    
+    """
+    rates       =   finding["rates"].rename(columns={"Yes": "Overtime", "No": "No overtime"})
+    fig, ax     =   plt.subplots(figsize=(8,4))
+
+    rates[["Overtime", "No overtime"]].plot.bar(ax=ax, rot=0, color=["#F29400", "#999F9E"])
+    for bars, column in zip(ax.containers, ["Yes", "No"]):
+        labels  =   [f"{bar.get_height():.1f}%\nn={n}" for bar, n in zip(bars, finding["counts"][column])]
+        ax.bar_label(bars, labels=labels, padding=2, fontsize=8)
+
+    ax.axhline(average, color="#4D4D4D", linestyle="--", zorder=0, label=f"Company average {average:.1f}%")
+    ax.set_title("Attrition by job level and overtime")
+    ax.set_xlabel("Job level (1 = lowest)")
+    ax.set_ylabel("Employees who left (%)")
+    ax.margins(y=0.2)
+    ax.legend()
+    fig.tight_layout()
+
+    return fig
+
+
+def plotElbow(values):
+    """
+    Create line chart of inertia per number of segments.
+    """
+    fig, ax         =   plt.subplots(figsize=(8,4))
+    ax.plot(values.index, values, marker="o", color="#4D4D4D")
+    ax.axvline(SEGMENT_COUNT, color="#F29400", linestyle="--", label=f"Our choice: k = {SEGMENT_COUNT}")
+    ax.set_title("Elbow curve")
+    ax.set_xlabel("Number of segments (k)")
+    ax.set_ylabel("Inertia (lower = tighter groups)")
+    ax.legend()
+    fig.tight_layout()
+
+    return fig
+
+
+
 
 #   ----- Dashboard Data -----
 def getDatasetMetadata():
@@ -168,28 +217,40 @@ def getHeadlineFinding(df):
     }  
 
 
-def plotHeadline(finding, average):
+def getEmployeeSegments(df):
     """
-    
+    Group similar employees with K-means.
+
+    Return one row per segment: averages, attrition %, employees and leavers.
     """
-    rates       =   finding["rates"].rename(columns={"Yes": "Overtime", "No": "No overtime"})
-    fig, ax     =   plt.subplots(figsize=(8,4))
+    scaled      =   StandardScaler().fit_transform(df[NUMERIC_COLUMNS])
+    kmeans      =   KMeans(n_clusters=SEGMENT_COUNT, n_init=10, random_state=42)
+    clustered   =   df.assign(Cluster=kmeans.fit_predict(scaled))
 
-    rates[["Overtime", "No overtime"]].plot.bar(ax=ax, rot=0, color=["#F29400", "#999F9E"])
-    for bars, column in zip(ax.containers, ["Yes", "No"]):
-        labels  =   [f"{bar.get_height():.1f}%\nn={n}" for bar, n in zip(bars, finding["counts"][column])]
-        ax.bar_label(bars, labels=labels, padding=2, fontsize=8)
+    averages    =   clustered.groupby("Cluster")[NUMERIC_COLUMNS].mean().round(1)
+    segments    =   averages.join(attritionBy(clustered, "Cluster"))
 
-    ax.axhline(average, color="#4D4D4D", linestyle="--", zorder=0, label=f"Company average {average:.1f}%")
-    ax.set_title("Attrition by job level and overtime")
-    ax.set_xlabel("Job level (1 = lowest)")
-    ax.set_ylabel("Employees who left (%)")
-    ax.margins(y=0.2)
-    ax.legend()
-    fig.tight_layout()
+    segments["segment"]     =   "Younger, living close"
+    segments.loc[segments["DistanceFromHome"].idxmax(), "segment"]  =   "Younger, long commute"
+    segments.loc[segments["MonthlyIncome"].idxmax(), "segment"]     =   "Senior, high earners"
 
-    return fig
+    return segments.set_index("segment").sort_values("employees", ascending=False)
 
+
+def getElbowValues(df):
+    """
+    Run K-means for 1 to 8 segments.
+
+    Returns the inertia for each number of segments.
+    """
+    scaled      =   StandardScaler().fit_transform(df[NUMERIC_COLUMNS])
+    inertia     =   {}
+
+    for k in range(1, 9):
+        kmeans      =   KMeans(n_clusters=k, n_init=10, random_state=42).fit(scaled)
+        inertia[k]  =   kmeans.inertia_
+
+    return pd.Series(inertia, name="inertia")
 
 
 
@@ -201,6 +262,11 @@ if __name__ == "__main__":
     print(getDatasetMetadata())
     print(getWorkforceProfile(df)["keyFigures"])
     print(getAttritionPatterns(df)["OverTime"])
+    print(getEmployeeSegments(df).to_string())
+
+    elbow   =   getElbowValues(df)
+    print(elbow.round())
+    plotElbow(elbow)
 
     plotHeadline(getHeadlineFinding(df), average)
     plt.show()
