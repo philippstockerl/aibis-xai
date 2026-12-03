@@ -242,7 +242,7 @@ aibis-xai/
 ├── assets/
 │   └── Logo_Uni-Passau.png
 ├── data/
-│   └── emp_attrition.csv
+│   └── attrition_dataset.csv
 ├── docs/
 │   └── AIBIS_Exercise2_XAI_FlowChart.drawio.png
 ├── src/
