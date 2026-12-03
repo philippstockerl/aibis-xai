@@ -8,6 +8,7 @@ Notable changes to this project, newest first. There are no releases yet, so ent
 - Employee segments with K-means: `getEmployeeSegments()` in `src/eda.py`.
 - Elbow curve: `getElbowValues()` and `plotElbow()`.
 - This changelog.
+- Model in `src/model.py`: data preparation, train/test split, decision tree and random forest, and evaluation with a confusion matrix. 
 
 ### Changed
 - Rewrote the README as a technical guide: installation, usage, system architecture with the pipeline flowchart, module reference, data and troubleshooting.

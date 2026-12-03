@@ -7,7 +7,7 @@ A proof of concept that analyses, predicts and explains employee attrition at th
 | Part | File | State |
 |---|---|---|
 | Exploratory data analysis (EDA) | `src/eda.py` | Implemented |
-| Machine learning model | `src/model.py` | Planned |
+| Machine learning model | `src/model.py` | Implemented |
 | Explainability | `src/explain.py` | Planned |
 | Dashboard | `src/app.py` | Planned |
 
@@ -57,6 +57,7 @@ Design rules:
 - A train/test split that keeps the share of leavers equal in both parts.
 - Evaluation with recall, F1 and a confusion matrix, because only 16.1% of employees left.
 - `Attrition`, `Left` and `EmployeeNumber` are never model inputs.
+- `Gender`, `Age` and `MaritalStatus` are left out as sensitive attribute. Other columns can still partly stand in for them.
 - LIME to explain the predictions for three employees.
 - Permutation importance for the global view of the model.
 
