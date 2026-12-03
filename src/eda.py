@@ -7,7 +7,7 @@ from sklearn.preprocessing  import StandardScaler
 
 
 
-DATA_PATH           =   Path(__file__).resolve().parent.parent / "data" / "emp_attrition.csv"
+DATA_PATH           =   Path(__file__).resolve().parent.parent / "data" / "attrition_dataset.csv"
 DROP_COLUMNS        =   ["EmployeeCount", "Over18", "StandardHours"]
 NUMERIC_COLUMNS     =   ["Age", "MonthlyIncome", "YearsAtCompany", "DistanceFromHome"]
 CATEGORICAL_COLUMNS =   ["Department", "JobRole", "Gender", "MaritalStatus", "OverTime"]
@@ -71,7 +71,7 @@ def plotAttrition(table, title, average):
     
     """
     fig, ax     =   plt.subplots(figsize=(8,5))
-    bars        =   ax.barh(table.index.astype(str), table["attrition %"])
+    bars        =   ax.barh(table.index.astype(str), table["attrition %"], color="#F29400")
     ax.bar_label(bars, fmt="%.1f%%", padding=3)
     ax.axvline(average, color="gray", linestyle="--", label=f"Company average {average:.1f}%")
     ax.set_title(title)

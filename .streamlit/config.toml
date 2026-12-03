@@ -1,0 +1,18 @@
+[server]
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#F29400"
+textColor = "#4D4D4D"
+borderColor = "#E5E5E5"
+baseRadius = "0.75rem"
+
+[theme.sidebar]
+backgroundColor = "#4D4D4D"
+secondaryBackgroundColor = "#666666"
+textColor = "#FFFFFF"
+borderColor = "#666666"
