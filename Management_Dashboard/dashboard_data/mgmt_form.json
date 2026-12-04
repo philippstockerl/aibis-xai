@@ -1,0 +1,156 @@
+{
+  "defaults": {
+    "Age": 36.0,
+    "DailyRate": 799.5,
+    "DistanceFromHome": 7.0,
+    "Education": 3.0,
+    "EnvironmentSatisfaction": 3.0,
+    "Gender": 1,
+    "HourlyRate": 66.0,
+    "JobInvolvement": 3.0,
+    "JobLevel": 2.0,
+    "JobSatisfaction": 3.0,
+    "MonthlyIncome": 5004.5,
+    "MonthlyRate": 14373.0,
+    "NumCompaniesWorked": 2.0,
+    "OverTime": 0,
+    "PercentSalaryHike": 14.0,
+    "PerformanceRating": 3,
+    "RelationshipSatisfaction": 3.0,
+    "StockOptionLevel": 1.0,
+    "TotalWorkingYears": 10.0,
+    "TrainingTimesLastYear": 3.0,
+    "WorkLifeBalance": 3.0,
+    "YearsAtCompany": 5.0,
+    "YearsInCurrentRole": 3.0,
+    "YearsSinceLastPromotion": 1.0,
+    "YearsWithCurrManager": 3.0,
+    "BusinessTravel_Non-Travel": 0,
+    "BusinessTravel_Travel_Frequently": 0,
+    "BusinessTravel_Travel_Rarely": 1,
+    "Department_Human Resources": 0,
+    "Department_Research & Development": 1,
+    "Department_Sales": 0,
+    "EducationField_Human Resources": 0,
+    "EducationField_Life Sciences": 0,
+    "EducationField_Marketing": 0,
+    "EducationField_Medical": 0,
+    "EducationField_Other": 0,
+    "EducationField_Technical Degree": 0,
+    "JobRole_Healthcare Representative": 0,
+    "JobRole_Human Resources": 0,
+    "JobRole_Laboratory Technician": 0,
+    "JobRole_Manager": 0,
+    "JobRole_Manufacturing Director": 0,
+    "JobRole_Research Director": 0,
+    "JobRole_Research Scientist": 0,
+    "JobRole_Sales Executive": 0,
+    "JobRole_Sales Representative": 0,
+    "MaritalStatus_Divorced": 0,
+    "MaritalStatus_Married": 0,
+    "MaritalStatus_Single": 0
+  },
+  "cat_defaults": {
+    "BusinessTravel": "Travel_Rarely",
+    "Department": "Research & Development",
+    "EducationField": "Life Sciences",
+    "JobRole": "Sales Executive",
+    "MaritalStatus": "Married"
+  },
+  "ranges": {
+    "Age": [
+      18.0,
+      60.0
+    ],
+    "DailyRate": [
+      102.0,
+      1499.0
+    ],
+    "DistanceFromHome": [
+      1.0,
+      29.0
+    ],
+    "Education": [
+      1.0,
+      5.0
+    ],
+    "EnvironmentSatisfaction": [
+      1.0,
+      4.0
+    ],
+    "HourlyRate": [
+      30.0,
+      100.0
+    ],
+    "JobInvolvement": [
+      1.0,
+      4.0
+    ],
+    "JobLevel": [
+      1.0,
+      5.0
+    ],
+    "JobSatisfaction": [
+      1.0,
+      4.0
+    ],
+    "MonthlyIncome": [
+      1009.0,
+      19999.0
+    ],
+    "MonthlyRate": [
+      2094.0,
+      26999.0
+    ],
+    "NumCompaniesWorked": [
+      0.0,
+      9.0
+    ],
+    "PercentSalaryHike": [
+      11.0,
+      25.0
+    ],
+    "PerformanceRating": [
+      3.0,
+      4.0
+    ],
+    "RelationshipSatisfaction": [
+      1.0,
+      4.0
+    ],
+    "StockOptionLevel": [
+      0.0,
+      3.0
+    ],
+    "TotalWorkingYears": [
+      0.0,
+      40.0
+    ],
+    "TrainingTimesLastYear": [
+      0.0,
+      6.0
+    ],
+    "WorkLifeBalance": [
+      1.0,
+      4.0
+    ],
+    "YearsAtCompany": [
+      0.0,
+      40.0
+    ],
+    "YearsInCurrentRole": [
+      0.0,
+      18.0
+    ],
+    "YearsSinceLastPromotion": [
+      0.0,
+      15.0
+    ],
+    "YearsWithCurrManager": [
+      0.0,
+      17.0
+    ]
+  },
+  "n_at_risk": 75,
+  "n_test": 294
+}
