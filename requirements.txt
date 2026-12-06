@@ -1,0 +1,13 @@
+# getestet mit Python 3.12 - Exercise 2 (Gruppe 1, LIME): Notebook + Streamlit-Dashboard
+# Abgestimmt auf scikit-learn 1.9, pandas 3 (wie das Teamprojekt aibis-xai)
+numpy
+pandas>=3.0
+scipy
+scikit-learn>=1.9
+matplotlib
+seaborn
+lime
+plotly
+jupyter
+streamlit
+joblib

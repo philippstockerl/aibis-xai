@@ -1,0 +1,341 @@
+{
+ "metr": {
+  "tp": 36,
+  "fn": 23,
+  "fp": 44,
+  "tn": 265,
+  "recall": 0.6101694915254238,
+  "precision": 0.45,
+  "accuracy": 0.8179347826086957,
+  "auc": 0.7565136306291482,
+  "pr": 0.4011821192084767,
+  "T": 0.5,
+  "n_te": 368,
+  "pos_te": 59
+ },
+ "lime": {
+  "Fall 1: Hohes Risiko": {
+   "idx": 688,
+   "lst": [
+    [
+     "OverTime=Yes",
+     0.14450221984568562
+    ],
+    [
+     "StockOptionLevel <= 0.00",
+     0.08024388503407986
+    ],
+    [
+     "MonthlyIncome <= 2944.00",
+     0.07091929786804782
+    ],
+    [
+     "YearsAtCompany <= 3.00",
+     0.06041327256242985
+    ],
+    [
+     "TotalWorkingYears <= 6.00",
+     0.04870142882811899
+    ],
+    [
+     "YearsWithCurrManager <= 2.00",
+     0.044795254786680935
+    ],
+    [
+     "JobLevel <= 1.00",
+     0.04259873988334564
+    ],
+    [
+     "Department=Sales",
+     0.038464102071615366
+    ]
+   ],
+   "r2": 0.6427721210014892
+  },
+  "Fall 2: Grenzfall": {
+   "idx": 16,
+   "lst": [
+    [
+     "OverTime=Yes",
+     0.14960118435789263
+    ],
+    [
+     "JobLevel <= 1.00",
+     0.045002472002545944
+    ],
+    [
+     "StockOptionLevel > 1.00",
+     -0.04093988323751185
+    ],
+    [
+     "EnvironmentSatisfaction <= 2.00",
+     0.0346650425198204
+    ],
+    [
+     "DailyRate <= 469.00",
+     0.0326063759142485
+    ],
+    [
+     "NumCompaniesWorked <= 1.00",
+     -0.03083372663843105
+    ],
+    [
+     "Department=Research & Development",
+     -0.03074256901332813
+    ],
+    [
+     "5.00 < YearsAtCompany <= 9.00",
+     -0.027563656873048042
+    ]
+   ],
+   "r2": 0.4157571009708009
+  },
+  "Fall 3: Niedriges Risiko": {
+   "idx": 1111,
+   "lst": [
+    [
+     "OverTime=No",
+     -0.14488884622570242
+    ],
+    [
+     "0.00 < StockOptionLevel <= 1.00",
+     -0.06093413614677454
+    ],
+    [
+     "MonthlyIncome > 8339.75",
+     -0.03987469125255742
+    ],
+    [
+     "TotalWorkingYears > 15.00",
+     -0.0377634990183022
+    ],
+    [
+     "Department=Research & Development",
+     -0.03302015882598893
+    ],
+    [
+     "DistanceFromHome <= 2.00",
+     -0.030625610002727496
+    ],
+    [
+     "YearsAtCompany > 9.00",
+     -0.027386037262532126
+    ],
+    [
+     "JobInvolvement <= 2.00",
+     0.026979737818635455
+    ]
+   ],
+   "r2": 0.44416253816971374
+  }
+ },
+ "stab": {
+  "Fall 1: Hohes Risiko": [
+   [
+    "OverTime=Yes",
+    10
+   ],
+   [
+    "StockOptionLevel <= 0.00",
+    10
+   ],
+   [
+    "MonthlyIncome <= 2944.00",
+    10
+   ],
+   [
+    "YearsAtCompany <= 3.00",
+    10
+   ],
+   [
+    "TotalWorkingYears <= 6.00",
+    7
+   ],
+   [
+    "YearsWithCurrManager <= 2.00",
+    2
+   ],
+   [
+    "JobLevel <= 1.00",
+    1
+   ]
+  ],
+  "Fall 2: Grenzfall": [
+   [
+    "OverTime=Yes",
+    10
+   ],
+   [
+    "JobLevel <= 1.00",
+    10
+   ],
+   [
+    "StockOptionLevel > 1.00",
+    10
+   ],
+   [
+    "DailyRate <= 469.00",
+    8
+   ],
+   [
+    "Department=Research & Development",
+    8
+   ],
+   [
+    "EnvironmentSatisfaction <= 2.00",
+    3
+   ],
+   [
+    "NumCompaniesWorked <= 1.00",
+    1
+   ]
+  ],
+  "Fall 3: Niedriges Risiko": [
+   [
+    "OverTime=No",
+    10
+   ],
+   [
+    "0.00 < StockOptionLevel <= 1.00",
+    10
+   ],
+   [
+    "MonthlyIncome > 8339.75",
+    10
+   ],
+   [
+    "TotalWorkingYears > 15.00",
+    8
+   ],
+   [
+    "Department=Research & Development",
+    7
+   ],
+   [
+    "YearsAtCompany > 9.00",
+    3
+   ],
+   [
+    "YearsWithCurrManager > 7.00",
+    2
+   ]
+  ]
+ },
+ "pfi": {
+  "OverTime": 0.087,
+  "StockOptionLevel": 0.0222,
+  "MonthlyIncome": 0.0137,
+  "JobSatisfaction": 0.0122,
+  "JobLevel": 0.0117,
+  "EnvironmentSatisfaction": 0.0048,
+  "YearsSinceLastPromotion": 0.0017,
+  "JobInvolvement": 0.0016,
+  "TrainingTimesLastYear": 0.0012,
+  "BusinessTravel": 0.0006
+ },
+ "lime_global": {
+  "OverTime": 0.1466,
+  "StockOptionLevel": 0.0659,
+  "Department": 0.0335,
+  "MonthlyIncome": 0.0304,
+  "YearsAtCompany": 0.03,
+  "YearsWithCurrManager": 0.0261,
+  "TotalWorkingYears": 0.0228,
+  "JobLevel": 0.0222,
+  "NumCompaniesWorked": 0.0207,
+  "EnvironmentSatisfaction": 0.0131
+ },
+ "T": 0.5,
+ "cases_p": {
+  "Fall 1: Hohes Risiko": 0.9469895526267296,
+  "Fall 2: Grenzfall": 0.49927826766353284,
+  "Fall 3: Niedriges Risiko": 0.07644775216715434
+ },
+ "prof": [
+  {
+   "Segment": 0,
+   "n": 332,
+   "Alter": 35.6,
+   "Einkommen": 5217.3,
+   "Zugeh\u00f6rigkeit": 5.8,
+   "Entfernung": 21.4,
+   "K\u00fcndigungen": 76,
+   "K\u00fcndigungsquote %": 22.9,
+   "Name": "Younger, long commute"
+  },
+  {
+   "Segment": 1,
+   "n": 878,
+   "Alter": 34.4,
+   "Einkommen": 4611.4,
+   "Zugeh\u00f6rigkeit": 5.3,
+   "Entfernung": 5.1,
+   "K\u00fcndigungen": 140,
+   "K\u00fcndigungsquote %": 15.9,
+   "Name": "Younger, living close"
+  },
+  {
+   "Segment": 2,
+   "n": 260,
+   "Alter": 47.2,
+   "Einkommen": 14532.2,
+   "Zugeh\u00f6rigkeit": 14.4,
+   "Entfernung": 7.6,
+   "K\u00fcndigungen": 21,
+   "K\u00fcndigungsquote %": 8.1,
+   "Name": "Senior, high earners"
+  }
+ ],
+ "cmp": [
+  {
+   "Modell": "Entscheidungsbaum (Tiefe 4)",
+   "ROC-AUC": 0.727,
+   "\u00b1 ": 0.036,
+   "PR-AUC": 0.414
+  },
+  {
+   "Modell": "Random Forest",
+   "ROC-AUC": 0.794,
+   "\u00b1 ": 0.037,
+   "PR-AUC": 0.523
+  }
+ ],
+ "treecmp": [
+  {
+   "index": "Immer \u201ebleibt\u201c",
+   "Accuracy": 0.84,
+   "Recall": 0.0,
+   "Precision": NaN,
+   "F1": 0.0,
+   "ROC_AUC": NaN,
+   "PR_AUC": NaN,
+   "Schwelle": NaN,
+   "Fehlalarme": 0.0,
+   "erkannt": 0.0
+  },
+  {
+   "index": "Entscheidungsbaum (Tiefe 4)",
+   "Accuracy": 0.707,
+   "Recall": 0.627,
+   "Precision": 0.301,
+   "F1": 0.407,
+   "ROC_AUC": 0.71,
+   "PR_AUC": 0.359,
+   "Schwelle": 0.5,
+   "Fehlalarme": 86.0,
+   "erkannt": 37.0
+  },
+  {
+   "index": "Random Forest",
+   "Accuracy": 0.818,
+   "Recall": 0.61,
+   "Precision": 0.45,
+   "F1": 0.518,
+   "ROC_AUC": 0.757,
+   "PR_AUC": 0.401,
+   "Schwelle": 0.5,
+   "Fehlalarme": 44.0,
+   "erkannt": 36.0
+  }
+ ]
+}
