@@ -12,9 +12,9 @@ FEATURE_COUNT   =   8
 
 
 # ----- Local explanations (LIME) -----
-def selectEmployess(model, XTest):
+def selectEmployess(model, XTest, threshold):
     """
-    Pick three test employess by risk score: highest, closest to 0.5 and lowest.
+    Pick three test employess by risk score: highest, closest to the model's threshold and lowest.
 
     Returns a dictionary with the row index of each.
     """
@@ -22,7 +22,7 @@ def selectEmployess(model, XTest):
 
     return {
         "High risk"     :   risk.idxmax(),
-        "Borderline"    :   (risk - 0.5).abs().idxmin(),
+        "Borderline"    :   (risk - threshold).abs().idxmin(),
         "Low risk"      :   risk.idxmin(),
     }
 
@@ -116,7 +116,7 @@ def getExplanations(results):
     explainer   =   buildExplainer(results["XTrain"], results["categoryNames"])
     employees   =   {}
 
-    for label, index in selectEmployess(model, XTest).items():
+    for label, index in selectEmployess(model, XTest, results["thresholds"][MODEL_NAME]).items():
         factors, fit        =   explainEmployee(explainer, model, XTest.loc[index])
         employees[label]    =   {
             "risk"      :   round(float(model.predict_proba(XTest.loc[[index]])[0, 1]), 2),

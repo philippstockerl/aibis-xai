@@ -39,7 +39,7 @@ COMPARISONS    =   [
 def loadEmployees():
     return getCleanData()
 
-@st.cache_resource(show_spinner="Training the models...")
+@st.cache_resource(show_spinner="Tuning and training the models. This takes about two minutes... Please stand by!")
 def loadModelResults():
     return getModelResults(loadEmployees())
 
@@ -139,7 +139,8 @@ def showWorkforce():
     with st.expander("About the data"):
         st.write(f"{metadata['rows']:,} rows and {metadata['columns']} columns. "
                  f"Missing values: {metadata['missingValues']}. Duplicate rows: {metadata['duplicateRows']}. "
-                 f"Removed because they never change: {', '.join(metadata['removedColumns'])}.")
+                 f"Removed: {', '.join(metadata['removedColumns'][:-1])} (they never change) "
+                 f"and {metadata['removedColumns'][-1]} (an ID that says nothing about leaving).")
 
 
 def showPrediction():
@@ -157,6 +158,9 @@ def showPrediction():
 
     st.warning(f"Not for decisions about individuals: {falseAlarms} of the "
                f"{caught + falseAlarms} flagged employees did not leave.")
+    st.caption(f"The random forest flags an employee from a risk score of {scores['threshold']:.2f}. "
+               "Its settings come from a randomized search, the threshold from a grid search for the best F1 score. "
+               "Both were chosen with 5-fold cross-validation on the training data only.")
 
     chartColumn, tableColumn    =   st.columns([2, 3])
 
@@ -192,7 +196,8 @@ def showWhy():
 
         first, second, third    =   st.columns(3)
         first.metric("Risk score", f"{employee['risk']:.2f}",
-                     help="From 0 to 1. Not a probability of leaving.")
+                     help=f"From 0 to 1. Flagged as leaving from {loadModelResults()['thresholds']['Random forest']:.2f}. "
+                          "Not an exact probability of leaving.")
         second.metric("What happened", "Left" if employee["left"] else "Stayed")
         third.metric("Explanation fit", f"{employee['fit']:.2f}",
                      help="How well LIME's simple model matches the random forest, from 0 to 1.")

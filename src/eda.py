@@ -8,7 +8,7 @@ from sklearn.preprocessing  import StandardScaler
 
 
 DATA_PATH           =   Path(__file__).resolve().parent.parent / "data" / "attrition_dataset.csv"
-DROP_COLUMNS        =   ["EmployeeCount", "Over18", "StandardHours"]
+DROP_COLUMNS        =   ["EmployeeCount", "Over18", "StandardHours", "EmployeeNumber"]
 NUMERIC_COLUMNS     =   ["Age", "MonthlyIncome", "YearsAtCompany", "DistanceFromHome"]
 CATEGORICAL_COLUMNS =   ["Department", "JobRole", "Gender", "MaritalStatus", "OverTime"]
 PATTERN_COLUMNS     =   ["JobRole", "OverTime", "Department", "BusinessTravel", "StockOptionLevel", "TenureBand", "IncomeBand", "AgeBand", "Gender", "MaritalStatus"]

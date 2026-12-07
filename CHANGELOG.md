@@ -2,6 +2,22 @@
 
 Notable changes to this project, newest first. There are no releases yet, so entries are grouped by date.
 
+## 2026-12-07
+
+### Added
+- Randomized search for the random forest settings: `tuneForest()` in `src/model.py`, 60 combinations scored by 5-fold cross-validated ROC AUC on the training data.
+- Grid search for the decision threshold: `tuneThreshold()`, highest F1 on out-of-fold risk scores of the training data.
+- `getFolds()` and `buildModels()` in `src/model.py`.
+- The dashboard's Prediction page names the threshold and how the model was tuned.
+
+### Changed
+- `EmployeeNumber` is now removed in `src/eda.py` (`DROP_COLUMNS`) instead of only in the model. The duplicate check still runs on the raw data.
+- `Gender`, `Age` and `MaritalStatus` are now model inputs.
+- `trainModels()` and `evaluateModel()` take the tuned settings and the threshold. `getModelResults()` also returns `thresholds`, `forestParams`, `cvRocAuc` and `thresholdCurve`.
+- The borderline employee for LIME is the one closest to the threshold instead of 0.5.
+- `src/experiments.py` uses the tuned forest and compares ROC AUC instead of F1 at 0.5.
+- Updated the README with the new settings, test results and run times, and fixed the dataset file name.
+
 ## 2026-12-03
 
 ### Added
