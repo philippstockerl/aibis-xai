@@ -100,6 +100,7 @@ noModel             =   totalCost(actual, testRisk, 1.0, **costs)               
 lineCost            =   totalCost(actual, testRisk, line, **costs)
 cheapestCost        =   totalCost(actual, testRisk, cheapest, **costs)
 versusNone          =   lambda cost: (cost - noModel) / noModel * 100 if noModel else 0.0
+signed              =   lambda percent, digits: f"{percent:+.{digits}f}%".replace("-", "−")   # +1% costs more, −16% saves
 
 with outputs:
     ui.kpiRow([
@@ -112,9 +113,9 @@ with outputs:
     st.write("")
     ui.kpiRow([
         (ui.euro(noModel),                      "Total cost: no model",                 "every leaver is lost"),
-        (ui.euro(lineCost),                     "Total cost: your line",                f"{versusNone(lineCost):.0f}% vs no model · line {line:.2f}"),
-        (ui.euro(cheapestCost),                 f"Total cost: cheapest line ({cheapest:.2f})",
-                                                f"{versusNone(cheapestCost):.0f}% vs no model · {warningCounts(actual, testRisk, cheapest)['talks']} talks"),
+        (ui.euro(lineCost),                     "Total cost: your line",                f"{signed(versusNone(lineCost), 0)} vs no model · line {line:.2f}"),
+        (ui.euro(cheapestCost),                 f"Total cost: cheapest on training ({cheapest:.2f})",
+                                                f"{signed(versusNone(cheapestCost), 0)} vs no model · {warningCounts(actual, testRisk, cheapest)['talks']} talks"),
     ])
     st.write("")
     histogram, costCurve    =   st.columns(2, gap="large")
@@ -194,5 +195,5 @@ with outputs:
         body           +=   (f"<tr class='{'cur' if name == 'Your line' else ''}'><td>{name}</td>"
                              f"<td>{'–' if value is None else f'{value:.2f}'}</td><td>{optionTalks}</td>"
                              f"<td>{optionCounts['leavers found']}</td><td>{optionCounts['leavers missed']}</td><td>{right}</td>"
-                             f"<td>{ui.euro(optionCost)}</td><td>{'–' if value is None else f'{versusNone(optionCost):.1f}%'}</td></tr>")
+                             f"<td>{ui.euro(optionCost)}</td><td>{'–' if value is None else signed(versusNone(optionCost), 1)}</td></tr>")
     ui.html(f"<table class='opts'>{header}{body}</table>")

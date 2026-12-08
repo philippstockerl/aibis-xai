@@ -99,12 +99,11 @@ def personLabel(index, scores):
     return f"Row {index} · score {scores[index]:.2f} · {person['JobRole']}, level {person['JobLevel']}{part}"
 
 
-def resetInputs(keys):
-    for key in keys:
-        st.session_state.pop(key, None)
-
-
-def setPolicy(values):
+def setInputs(values):
+    """
+    Set widgets by their keys. Setting (not deleting) the keys also updates what the browser shows; a deleted key
+    would come back from the browser on the next click.
+    """
     for key, value in values.items():
         st.session_state[key] = value
 
@@ -137,6 +136,10 @@ def oneEmployee():
                    "Test employees give honest scores.", icon=":material/warning:")
 
     keys                =   {column: f"whatIf{column}{index}" for column in WHATIF_COLUMNS}
+    realValues          =   {keys[column]: person[column] if isinstance(person[column], str) else int(person[column])
+                             for column in WHATIF_COLUMNS}
+    for key, value in realValues.items():               # start from the real values (no widget defaults, so the reset reaches the widgets)
+        st.session_state.setdefault(key, value)
     inputs, output      =   st.columns([1, 1.7], gap="large")
 
     with inputs:
@@ -144,21 +147,16 @@ def oneEmployee():
             st.markdown("**Change the inputs**")
             a, b                =   st.columns(2)
             changes             =   {
-                "OverTime"          :   a.segmented_control("Overtime", ["No", "Yes"], default=person["OverTime"],
-                                                            required=True, key=keys["OverTime"]),
-                "StockOptionLevel"  :   b.select_slider("Stock options (level)", [0, 1, 2, 3],
-                                                        value=int(person["StockOptionLevel"]), key=keys["StockOptionLevel"]),
-                "MonthlyIncome"     :   st.slider("Monthly income", 1000, 20000, int(person["MonthlyIncome"]), 100,
-                                                  key=keys["MonthlyIncome"]),
-                "BusinessTravel"    :   st.selectbox("Business travel", TRAVEL, index=TRAVEL.index(person["BusinessTravel"]),
-                                                     format_func=ui.TRAVEL_NAMES.get, key=keys["BusinessTravel"]),
+                "OverTime"          :   a.segmented_control("Overtime", ["No", "Yes"], required=True, key=keys["OverTime"]),
+                "StockOptionLevel"  :   b.select_slider("Stock options (level)", [0, 1, 2, 3], key=keys["StockOptionLevel"]),
+                "MonthlyIncome"     :   st.slider("Monthly income", 1000, 20000, step=100, key=keys["MonthlyIncome"]),
+                "BusinessTravel"    :   st.selectbox("Business travel", TRAVEL, format_func=ui.TRAVEL_NAMES.get,
+                                                     key=keys["BusinessTravel"]),
             }
             a, b                =   st.columns(2)
-            changes["WorkLifeBalance"]  =   a.select_slider("Work-life balance (1–4)", [1, 2, 3, 4],
-                                                            value=int(person["WorkLifeBalance"]), key=keys["WorkLifeBalance"])
-            changes["JobSatisfaction"]  =   b.select_slider("Job satisfaction (1–4)", [1, 2, 3, 4],
-                                                            value=int(person["JobSatisfaction"]), key=keys["JobSatisfaction"])
-        st.button("Back to the real values", on_click=resetInputs, args=(list(keys.values()),), width="stretch",
+            changes["WorkLifeBalance"]  =   a.select_slider("Work-life balance (1–4)", [1, 2, 3, 4], key=keys["WorkLifeBalance"])
+            changes["JobSatisfaction"]  =   b.select_slider("Job satisfaction (1–4)", [1, 2, 3, 4], key=keys["JobSatisfaction"])
+        st.button("Back to the real values", on_click=setInputs, args=(realValues,), width="stretch",
                   icon=":material/undo:")
 
     changed             =   any(changes[column] != person[column] for column in WHATIF_COLUMNS)
@@ -316,8 +314,8 @@ def companyPolicy():
                 st.slider("Share of the workforce that gets the measures", 0, 100, step=10, key="policyShare", format="%d%%",
                           help="All measures except overtime go to a random but fixed share of the employees.")
         a, b                =   st.columns(2)
-        a.button("Reset", on_click=setPolicy, args=(POLICY_DEFAULT,), width="stretch", icon=":material/undo:")
-        b.button("Example package", on_click=setPolicy, args=(POLICY_EXAMPLE,), width="stretch")
+        a.button("Reset", on_click=setInputs, args=(POLICY_DEFAULT,), width="stretch", icon=":material/undo:")
+        b.button("Example package", on_click=setInputs, args=(POLICY_EXAMPLE,), width="stretch")
 
     settings            =   (("overtimeShare", state.policyOvertimeShare / 100), ("onlyWarned", bool(state.policyOnlyWarned)),
                              ("raiseAmount", int(state.policyRaise)), ("stockMin", int(state.policyStock)),

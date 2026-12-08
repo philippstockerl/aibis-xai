@@ -29,6 +29,11 @@ Notable changes to this project, newest first. There are no releases yet, so ent
 - `src/eda.py`. The EDA is in the notebook, the dashboard's figures come from `data.py`. The employee segments (K-means) are only in the notebook.
 - `src/experiments.py`. Its column-drop check is part of the notebook (2.15) and the Model & global XAI page.
 
+### Fixed
+- What-if & LIME: "Back to the real values" now also resets the controls in the browser. Before, the edited values came back with the next click.
+- Threshold & costs: the change against "no model" now has a sign (+1% costs more, −16% saves), and the card reads "cheapest on training".
+- Value labels at the end of bars (Dashboard charts, LIME charts) are no longer cut off in narrow columns.
+
 ## 2026-12-03
 
 ### Added
