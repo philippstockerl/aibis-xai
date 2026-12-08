@@ -1,148 +1,174 @@
-import matplotlib.pyplot        as plt
-import pandas                   as pd
+"""Explanations (LIME, permutation importance, partial dependence), 1:1 as in the final notebook (sections 3.1-3.9)."""
+import re
+import numpy                        as np
+import pandas                       as pd
 
-from lime.lime_tabular          import LimeTabularExplainer
-from sklearn.inspection         import permutation_importance
+from lime.lime_tabular              import LimeTabularExplainer
+from sklearn.inspection             import partial_dependence, permutation_importance
 
-from eda                        import getCleanData
-from model                      import RANDOM_STATE, getModelResults
-
-MODEL_NAME      =   "Random forest"
-FEATURE_COUNT   =   8
+from settings                       import (AVERAGED_LIME_EMPLOYEES, CLASS_NAMES, DECISION_THRESHOLD, IMPORTANCE_METRIC,
+                                            IMPORTANCE_REPEATS, LIME_FACTORS, LIME_SAMPLES, LIME_SEED, PDP_COLUMNS,
+                                            PDP_GRID_POINTS, PROFILE_COLUMNS, RANDOM_STATE, STABILITY_SEEDS, TOP_FACTORS)
 
 
-# ----- Local explanations (LIME) -----
-def selectEmployess(model, XTest):
+# ----- The three example employees (notebook 3.1) -----
+def chooseEmployees(riskById):
     """
-    Pick three test employess by risk score: highest, closest to 0.5 and lowest.
-
-    Returns a dictionary with the row index of each.
+    Row numbers of the test employees with the highest risk, the risk closest to the threshold and the lowest risk.
     """
-    risk    =   pd.Series(model.predict_proba(XTest)[:, 1], index=XTest.index)
-
     return {
-        "High risk"     :   risk.idxmax(),
-        "Borderline"    :   (risk - 0.5).abs().idxmin(),
-        "Low risk"      :   risk.idxmin(),
+        "High risk"     :   riskById.idxmax(),
+        "Borderline"    :   (riskById - DECISION_THRESHOLD).abs().idxmin(),
+        "Low risk"      :   riskById.idxmin(),
     }
 
 
-def buildExplainer(XTrain, categoryNames):
+def employeeProfiles(employees, chosenEmployees, riskById, yTest):
     """
-    Create the LIME explainer from the training data.
+    Readable profile of the three example employees, with risk score and what really happened.
     """
-    columns     =   list(XTrain.columns)
+    profiles                    =   employees.loc[list(chosenEmployees.values()), PROFILE_COLUMNS]
+    profiles.index              =   list(chosenEmployees)
+    profiles["risk score"]      =   [round(riskById[index], 2) for index in chosenEmployees.values()]
+    profiles["actually left"]   =   [bool(yTest[index]) for index in chosenEmployees.values()]
+    profiles["row in data"]     =   list(chosenEmployees.values())
+    return profiles
+
+
+# ----- The LIME explainer (notebook 3.3) -----
+def makeExplainer(XTrain, categoryNames, seed=LIME_SEED):
+    """
+    LIME explainer for the training data; text columns are marked as categories with readable names.
+    """
+    columnNames     =   list(XTrain.columns)
 
     return LimeTabularExplainer(
         XTrain.to_numpy(),
-        feature_names=columns,
-        class_names=["Stayed", "Left"],
-        categorical_features=[columns.index(name) for name in categoryNames],
-        categorical_names={columns.index(name): names for name, names in categoryNames.items()},
-        random_state=RANDOM_STATE,
+        feature_names           =   columnNames,
+        class_names             =   CLASS_NAMES,
+        categorical_features    =   [columnNames.index(column) for column in categoryNames],
+        categorical_names       =   {columnNames.index(column): names for column, names in categoryNames.items()},
+        random_state            =   seed,
     )
 
 
-
-
-def explainEmployee(explainer, model, employee):
+def explainRow(explainer, forest, row):
     """
-    Explain the prediciton for one employee.
-
-    Returns the most influential factors and how well LIME´s simple model fits (0 to 1).
+    The strongest factors for one employee (a row of model inputs, also an edited one), and how well LIME's simple
+    model fits (R²).
     """
-    def predict(rows):
-        return model.predict_proba(pd.DataFrame(rows, columns=employee.index))
+    columnNames     =   list(row.index)
 
-    explanation     =   explainer.explain_instance(employee.to_numpy(), predict, num_features=FEATURE_COUNT)
-    factors         =   pd.DataFrame(explanation.as_list(), columns=["factor", "weight"])
+    def predictForLime(rows):
+        """LIME passes plain number arrays; the forest expects a table with column names."""
+        return forest.predict_proba(pd.DataFrame(rows, columns=columnNames))
 
-    return factors, round(float(explanation.score), 2)
+    explanation     =   explainer.explain_instance(row.to_numpy(), predictForLime,
+                                                   num_features=LIME_FACTORS, num_samples=LIME_SAMPLES)
+    return pd.DataFrame(explanation.as_list(), columns=["factor", "weight"]), explanation.score
 
 
-
-def plotExplanation(factors, title):
+def explainEmployee(explainer, forest, XTest, index):
     """
-    Create bar chart of the factors for one employee.
+    explainRow for the test employee in row `index`.
     """
-    ordered         =   factors.iloc[::-1]
-    colors          =   ["#F29400" if weight > 0 else "#999F9E" for weight in ordered["weight"]]
-    fig, ax         =   plt.subplots(figsize=(8,4))
-
-    ax.barh(ordered["factor"], ordered["weight"], color=colors)
-    ax.axvline(0, color="#4D4D4D", linewidth=1)
-    ax.set_title(title)
-    ax.set_xlabel("towards staying (grey) | towards leaving (orange)")
-    fig.tight_layout()
-
-    return fig
+    return explainRow(explainer, forest, XTest.loc[index])
 
 
-# ----- Global explanation -----
-def getGlobalImportance(model, XTest, yTest):
+# ----- Local explanation: the three employees (notebook 3.4) -----
+def localExplanations(forest, XTrain, XTest, categoryNames, chosenEmployees):
     """
-    Permutation importance: shuffle one column at a time and measure how much worse the model gets each time.
+    LIME for the three example employees with one shared explainer.
+
+    Order matters: the shared explainer's random numbers carry over from one employee to the next,
+    so the notebook's order (high, borderline, low) gives the notebook's numbers.
     """
-    result      =   permutation_importance(model, XTest, yTest, scoring="roc_auc", n_repeats=30, random_state=RANDOM_STATE)
-    table       =   pd.DataFrame({"importance": result.importances_mean, "spread": result.importances_std}, index=XTest.columns)
-
-    return table.sort_values("importance", ascending=False)
+    sharedExplainer =   makeExplainer(XTrain, categoryNames)
+    return {label: explainEmployee(sharedExplainer, forest, XTest, index) for label, index in chosenEmployees.items()}
 
 
-def plotImportance(table, count=10):
+# ----- Global explanation: permutation importance (notebook 3.5) -----
+def permutationImportance(forest, XTest, yTest):
     """
-    Create bar chart of the most important columns for the whole model.
+    Drop in test ROC-AUC when one column is shuffled: mean and spread over 30 shuffles, and how many shuffles hurt.
     """
-    top     =   table.head(count).iloc[::-1]
-    fig, ax =   plt.subplots(figsize=(8,5))
+    shuffled        =   permutation_importance(forest, XTest, yTest, scoring=IMPORTANCE_METRIC,
+                                               n_repeats=IMPORTANCE_REPEATS, random_state=RANDOM_STATE)
+    importance      =   pd.DataFrame({
+        "mean drop"             :   shuffled.importances_mean,
+        "spread"                :   shuffled.importances_std,
+        "shuffles that hurt"    :   (shuffled.importances > 0).sum(axis=1),
+    }, index=list(XTest.columns))
 
-    ax.barh(top.index, top["importance"], xerr=top["spread"], color="#F29400")
-    ax.set_title("What the model relies on most")
-    ax.set_xlabel("Drop in ROC AUC when the column is shuffled")
-    fig.tight_layout()
-
-    return fig
+    return importance.sort_values("mean drop", ascending=False)
 
 
-# ----- Dashboard Data -----
-def getExplanations(results):
+# ----- Global explanation: LIME averaged over 120 employees (notebook 3.6) -----
+def columnOf(factor, columnNames):
     """
-    Explain three employees and the model as a whole.
-
-    Returns a dictionary with the employee explanations and the importance table.
+    LIME writes conditions such as '1.00 < JobLevel <= 2.00'; return the column inside (longest name first).
     """
-    model       =   results["models"][MODEL_NAME]
-    XTest       =   results["XTest"]
-    explainer   =   buildExplainer(results["XTrain"], results["categoryNames"])
-    employees   =   {}
-
-    for label, index in selectEmployess(model, XTest).items():
-        factors, fit        =   explainEmployee(explainer, model, XTest.loc[index])
-        employees[label]    =   {
-            "risk"      :   round(float(model.predict_proba(XTest.loc[[index]])[0, 1]), 2),
-            "left"      :   bool(results["yTest"].loc[index]),
-            "fit"       :   fit,
-            "factors"   :   factors,
-        }
-
-    return {
-        "employees"     :   employees,
-        "importance"    :   getGlobalImportance(model, XTest, results["yTest"]),
-    }
+    for column in sorted(columnNames, key=len, reverse=True):
+        if re.search(rf"(?<![A-Za-z]){column}(?![A-Za-z])", factor):
+            return column
+    return factor
 
 
+def averagedLime(forest, XTrain, XTest, categoryNames):
+    """
+    Mean absolute LIME weight per column over 120 random test employees (a fresh explainer for each).
+    """
+    columnNames         =   list(XTrain.columns)
+    averagedSample      =   np.random.RandomState(RANDOM_STATE).choice(XTest.index, AVERAGED_LIME_EMPLOYEES, replace=False)
+    weightsPerEmployee  =   []
+
+    for index in averagedSample:
+        factors, _          =   explainEmployee(makeExplainer(XTrain, categoryNames), forest, XTest, index)
+        sizeByColumn        =   factors["weight"].abs().groupby(factors["factor"].map(lambda f: columnOf(f, columnNames))).sum()
+        weightsPerEmployee.append(sizeByColumn)
+
+    return pd.concat(weightsPerEmployee, axis=1).fillna(0).mean(axis=1).sort_values(ascending=False)
 
 
+# ----- Do the methods agree? (notebook 3.7) -----
+def methodConsistency(importance, averaged, explanations, columnNames):
+    """
+    Top 5 columns of both global views and of the three local explanations, side by side.
+    """
+    consistency                     =   pd.DataFrame({
+        "permutation importance"    :   list(importance.index[:TOP_FACTORS]),
+        "averaged LIME"             :   list(averaged.index[:TOP_FACTORS]),
+    }, index=range(1, TOP_FACTORS + 1))
 
-if __name__ == "__main__":
-    results         =   getModelResults(getCleanData())
-    explanations    =   getExplanations(results)
+    for label, (factors, _) in explanations.items():
+        consistency[label]          =   [columnOf(factor, columnNames) for factor in factors["factor"].head(TOP_FACTORS)]
 
-    for label, employee in explanations["employees"].items():
-        print(f"\n{label}: risk score {employee['risk']}, actually left: {employee['left']}, {employee ['fit']}")
-        print(employee["factors"].round(3).to_string(index=False))
-        plotExplanation(employee["factors"], f"{label}: what drives this prediction")
+    return consistency
 
-    print(explanations["importance"].head(10).round(3))
-    plotImportance(explanations["importance"])
-    plt.show()
+
+# ----- Is LIME stable? Partial dependence (notebook 3.8, 3.9) -----
+def limeStability(forest, XTrain, XTest, categoryNames, chosenEmployees):
+    """
+    How often each factor lands in an employee's top 5 over 10 LIME runs with different seeds (notebook 3.8).
+    """
+    stability       =   {}
+
+    for label, index in chosenEmployees.items():
+        topFactors          =   [explainEmployee(makeExplainer(XTrain, categoryNames, seed), forest, XTest, index)[0]["factor"].head(TOP_FACTORS)
+                                 for seed in STABILITY_SEEDS]
+        stability[label]    =   pd.concat(topFactors).value_counts()
+
+    return stability
+
+
+def partialDependenceCurves(forest, XTest):
+    """
+    Average risk score when one number column is set to each grid value for all test employees (notebook 3.9).
+    """
+    curves          =   {}
+
+    for column in PDP_COLUMNS:
+        dependence      =   partial_dependence(forest, XTest.astype(float), [column], grid_resolution=PDP_GRID_POINTS, kind="average")
+        curves[column]  =   pd.DataFrame({"value": dependence["grid_values"][0], "average risk": dependence["average"][0]})
+
+    return curves

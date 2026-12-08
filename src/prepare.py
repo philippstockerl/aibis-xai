@@ -1,0 +1,411 @@
+"""Run the whole pipeline once and save the results for the dashboard in artifacts/.
+
+    python src/prepare.py               about 1.5 minutes
+    python src/prepare.py --search      also runs the random search from notebook 2.5 (about 4 minutes more)
+
+Before saving, the results are compared with the numbers the final notebook prints. On any difference nothing is
+saved, so the dashboard never shows other numbers than the notebook. Run this again after every change in the data
+or in src/ (except app.py); the dashboard warns when the saved results are out of date.
+"""
+import argparse
+import hashlib
+import json
+import sys
+import time
+import joblib
+import numpy                        as np
+import pandas                       as pd
+
+from datetime                       import datetime
+from importlib.metadata             import version
+from pathlib                        import Path
+from sklearn.metrics                import roc_auc_score
+
+import data
+import explain
+import model
+
+from settings                       import ARTIFACTS_PATH, DATA_PATH, DECISION_THRESHOLD, NEAR_ZERO_IMPORTANCE
+
+SOURCE_PATH         =   Path(__file__).resolve().parent
+PIPELINE_FILES      =   ["settings.py", "data.py", "model.py", "explain.py", "prepare.py"]   # app.py is not part of it
+RESULTS_FILE        =   ARTIFACTS_PATH / "results.joblib"     # all numbers and tables
+MODEL_FILE          =   ARTIFACTS_PATH / "model.joblib"       # forest and calibrator, for the live what-if and LIME
+META_FILE           =   ARTIFACTS_PATH / "meta.json"          # when, with what, and whether the check passed
+
+
+# ----- The pipeline, in the notebook's order -----
+def runPipeline(runSearch=False):
+    """
+    Every calculation the dashboard shows, in the order of the notebook.
+
+    Returns the results (numbers and tables) and the two fitted models the dashboard needs live.
+    """
+    started             =   time.time()
+
+    def step(message):
+        print(f"[{time.time() - started:4.0f} s]  {message}", flush=True)
+
+    # ----- Data (notebook 1.1-1.4, 1.8, 2.1, 2.2) -----
+    step("Data, inputs and split")
+    raw                 =   data.loadRaw()
+    employees           =   data.cleanData(raw)
+    headline, standout  =   data.headlinePattern(employees)
+
+    X, y, textColumns, numberColumns, categoryNames     =   data.modelInputs(employees)
+    XTrain, XTest, yTrain, yTest                        =   data.splitData(X, y)
+    folds                                               =   data.makeFolds()
+    actual                                              =   yTest.to_numpy()
+
+    # ----- Which algorithm, which settings? (notebook 2.4-2.6) -----
+    step("Cross-validation of the four models")
+    comparison          =   model.compareModels(XTrain, yTrain, folds, textColumns, numberColumns)
+
+    if runSearch:
+        step("Random search over 60 forest settings (about 4 minutes)")
+    search              =   model.parameterSearch(XTrain, yTrain, folds) if runSearch else None
+
+    step("Training the final models")
+    models              =   model.trainModels(XTrain, yTrain, textColumns, numberColumns)
+    forest              =   models["Random forest"]
+
+    # ----- Which threshold? (notebook 2.7) -----
+    step("Threshold check on out-of-fold scores (with and without class weights)")
+    outOfFoldScores     =   model.outOfFoldScores(XTrain, yTrain, folds)
+    f1ByThreshold       =   model.f1ByThreshold(yTrain, outOfFoldScores)
+    bestThreshold       =   f1ByThreshold.idxmax()
+    unweightedOutOfFold =   model.outOfFoldScores(XTrain, yTrain, folds, classWeight=None)
+    unweightedF1        =   model.f1ByThreshold(yTrain, unweightedOutOfFold)
+    unweightedThreshold =   unweightedF1.idxmax()
+
+    # ----- Test set and uncertainty (notebook 2.8-2.10) -----
+    step("Test set, bootstrap and six other splits")
+    testRisk            =   forest.predict_proba(XTest)[:, 1]
+    testWarned          =   testRisk > DECISION_THRESHOLD
+    testScores          =   {
+        "Always stays"          :   np.zeros(len(yTest)),
+        "Decision tree"         :   models["Decision tree"].predict_proba(XTest)[:, 1],
+        "Logistic regression"   :   models["Logistic regression"].predict_proba(XTest)[:, 1],
+        "Random forest"         :   testRisk,
+    }
+    bootstrap           =   model.bootstrapRanges(actual, testRisk)
+    robustness          =   model.splitRobustness(X, y)
+
+    # ----- Calibration and column-drop check (notebook 2.11, 2.15) -----
+    step("Calibration and column-drop check")
+    calibrator              =   model.fitCalibrator(outOfFoldScores, yTrain)
+    unweightedCalibrator    =   model.fitCalibrator(unweightedOutOfFold, yTrain)
+    calibratedTestRisk      =   model.asProbability(calibrator, testRisk)
+    dropCheck               =   model.dropCheck(XTrain, yTrain, folds)
+
+    # ----- Threshold as a business decision (notebook 2.16) -----
+    trainingCosts       =   model.costByThreshold(yTrain.to_numpy(), outOfFoldScores)
+    cheapestThreshold   =   trainingCosts.idxmin()
+
+    # ----- Local explanations (notebook 3.1-3.4) -----
+    step("LIME for the three example employees")
+    riskById            =   pd.Series(testRisk, index=XTest.index)
+    chosenEmployees     =   explain.chooseEmployees(riskById)
+    explanations        =   explain.localExplanations(forest, XTrain, XTest, categoryNames, chosenEmployees)
+
+    # ----- Global explanations (notebook 3.5-3.9) -----
+    step("Permutation importance (30 shuffles per column)")
+    importance          =   explain.permutationImportance(forest, XTest, yTest)
+
+    step("LIME averaged over 120 employees")
+    averagedLime        =   explain.averagedLime(forest, XTrain, XTest, categoryNames)
+
+    step("LIME stability and partial dependence")
+    stability           =   explain.limeStability(forest, XTrain, XTest, categoryNames, chosenEmployees)
+    pdpCurves           =   explain.partialDependenceCurves(forest, XTest)
+    step("Pipeline done")
+
+    results             =   {
+        # data and inputs
+        "dataChecks"                :   data.dataChecks(raw),
+        "keyFigures"                :   data.keyFigures(employees),
+        "headline"                  :   headline,
+        "standout"                  :   standout,
+        "riskGroupTable"            :   data.riskGroupTable(employees),
+        "employees"                 :   employees,
+        "textColumns"               :   textColumns,
+        "numberColumns"             :   numberColumns,
+        "categoryNames"             :   categoryNames,
+        "XTrain"                    :   XTrain,
+        "XTest"                     :   XTest,
+        "yTrain"                    :   yTrain,
+        "yTest"                     :   yTest,
+        # models and test set
+        "comparison"                :   comparison,
+        "search"                    :   search,
+        "testScores"                :   testScores,
+        "testRisk"                  :   testRisk,
+        "testTable"                 :   model.testTable(yTest, testScores),
+        "bootstrap"                 :   bootstrap,
+        "robustness"                :   robustness,
+        "rocAucStages"              :   {
+            "training (seen data)"      :   roc_auc_score(yTrain, forest.predict_proba(XTrain)[:, 1]),
+            "cross-validation"          :   comparison.loc["Random forest", "ROC-AUC"],
+            "test"                      :   roc_auc_score(yTest, testRisk),
+        },
+        "missedByOvertime"          :   model.missedByOvertime(employees, XTest, yTest, testWarned),
+        "dropCheck"                 :   dropCheck,
+        # threshold and calibration
+        "outOfFoldScores"           :   outOfFoldScores,
+        "f1ByThreshold"             :   f1ByThreshold,
+        "bestThreshold"             :   bestThreshold,
+        "unweightedOutOfFold"       :   unweightedOutOfFold,
+        "unweightedF1"              :   unweightedF1,
+        "unweightedThreshold"       :   unweightedThreshold,
+        "calibratedTestRisk"        :   calibratedTestRisk,
+        "thresholdAsProbability"    :   model.asProbability(calibrator, DECISION_THRESHOLD)[0],
+        "unweightedAsProbability"   :   model.asProbability(unweightedCalibrator, unweightedThreshold)[0],
+        "brier"                     :   model.brierScores(yTest, yTrain, testRisk, calibratedTestRisk),
+        "calibrationRaw"            :   model.calibrationTable(yTest, testRisk),
+        "calibrationCalibrated"     :   model.calibrationTable(yTest, calibratedTestRisk),
+        "trainingCosts"             :   trainingCosts,
+        "cheapestThreshold"         :   cheapestThreshold,
+        "thresholdOptions"          :   model.thresholdOptions(actual, testRisk, bestThreshold, cheapestThreshold),
+        # explanations
+        "riskById"                  :   riskById,
+        "chosenEmployees"           :   chosenEmployees,
+        "profiles"                  :   explain.employeeProfiles(employees, chosenEmployees, riskById, yTest),
+        "explanations"              :   explanations,
+        "importance"                :   importance,
+        "nearZero"                  :   int((importance["mean drop"] < NEAR_ZERO_IMPORTANCE).sum()),
+        "averagedLime"              :   averagedLime,
+        "consistency"               :   explain.methodConsistency(importance, averagedLime, explanations, list(XTrain.columns)),
+        "stability"                 :   stability,
+        "pdpCurves"                 :   pdpCurves,
+    }
+
+    return results, {"forest": forest, "calibrator": calibrator}
+
+
+# ----- Check against the notebook -----
+def notebookNumbers(results):
+    """
+    (what, value here, value the notebook prints, decimals) for the numbers the final notebook prints.
+
+    A number matches when it rounds to the notebook's value; decimals=None means exactly equal (counts, names, lists).
+    """
+    r                   =   results
+    forestTest          =   r["testTable"].loc["Random forest"]
+    options             =   r["thresholdOptions"]
+    missed              =   r["missedByOvertime"]
+    explanations        =   r["explanations"]
+
+    checks              =   [
+        # data (notebook 1.2, 1.8, 2.2)
+        ("employees",                           r["keyFigures"]["employees"],                           1470,       None),
+        ("leavers",                             r["keyFigures"]["leavers"],                             237,        None),
+        ("attrition rate %",                    r["keyFigures"]["attritionRate"],                       16.1,       1),
+        ("job level 1 + overtime: left %",      r["standout"]["attrition %"],                           52.6,       1),
+        ("job level 1 + overtime: leavers",     int(r["standout"]["leavers"]),                          82,         None),
+        ("job level 1 + overtime: employees",   int(r["standout"]["employees"]),                        156,        None),
+        ("model inputs",                        r["XTrain"].shape[1],                                   27,         None),
+        ("training / test employees",           [len(r["yTrain"]), len(r["yTest"])],                    [1102, 368], None),
+        ("training / test leavers",             [int(r["yTrain"].sum()), int(r["yTest"].sum())],        [178, 59],  None),
+        # which algorithm? (notebook 2.4)
+        ("CV ROC-AUC decision tree",            r["comparison"].loc["Decision tree", "ROC-AUC"],        0.681,      3),
+        ("CV ROC-AUC logistic regression",      r["comparison"].loc["Logistic regression", "ROC-AUC"],  0.836,      3),
+        ("CV ROC-AUC random forest",            r["comparison"].loc["Random forest", "ROC-AUC"],        0.787,      3),
+        ("CV spread random forest",             r["comparison"].loc["Random forest", "± spread"],       0.041,      3),
+        ("CV avg precision random forest",      r["comparison"].loc["Random forest", "avg precision"],  0.516,      3),
+        # which threshold? (notebook 2.7)
+        ("best-F1 threshold",                   r["bestThreshold"],                                     0.47,       2),
+        ("best F1",                             r["f1ByThreshold"].max(),                               0.498,      3),
+        ("F1 at threshold 0.5",                 r["f1ByThreshold"].loc[DECISION_THRESHOLD],             0.492,      3),
+        ("unweighted best-F1 threshold",        r["unweightedThreshold"],                               0.24,       2),
+        ("unweighted best F1",                  r["unweightedF1"].max(),                                0.509,      3),
+        # test set (notebook 2.8)
+        ("test accuracy",                       forestTest["accuracy"],                                 0.818,      3),
+        ("test recall",                         forestTest["recall"],                                   0.610,      3),
+        ("test precision",                      forestTest["precision"],                                0.450,      3),
+        ("test F1",                             forestTest["F1"],                                       0.518,      3),
+        ("test ROC-AUC",                        forestTest["ROC-AUC"],                                  0.757,      3),
+        ("warnings / found / false alarms / missed",
+                                                [int(forestTest[c]) for c in ["warnings", "found", "false alarms", "missed"]],
+                                                                                                        [80, 36, 44, 23], None),
+        ("test ROC-AUC decision tree",          r["testTable"].loc["Decision tree", "ROC-AUC"],         0.710,      3),
+        ("test ROC-AUC logistic regression",    r["testTable"].loc["Logistic regression", "ROC-AUC"],   0.793,      3),
+        # uncertainty (notebook 2.9, 2.10)
+        ("bootstrap ROC-AUC lower",             r["bootstrap"].loc["lower 2.5%", "ROC-AUC"],            0.68,       2),
+        ("bootstrap ROC-AUC upper",             r["bootstrap"].loc["upper 97.5%", "ROC-AUC"],           0.83,       2),
+        ("bootstrap recall lower",              r["bootstrap"].loc["lower 2.5%", "recall"],             0.48,       2),
+        ("bootstrap recall upper",              r["bootstrap"].loc["upper 97.5%", "recall"],            0.74,       2),
+        ("bootstrap precision lower",           r["bootstrap"].loc["lower 2.5%", "precision"],          0.33,       2),
+        ("bootstrap precision upper",           r["bootstrap"].loc["upper 97.5%", "precision"],         0.57,       2),
+        ("six splits: mean ROC-AUC",            r["robustness"]["ROC-AUC"].mean(),                      0.782,      3),
+        ("six splits: min ROC-AUC",             r["robustness"]["ROC-AUC"].min(),                       0.745,      3),
+        ("six splits: max ROC-AUC",             r["robustness"]["ROC-AUC"].max(),                       0.808,      3),
+        ("six splits: false alarms",            r["robustness"]["false alarms"].tolist(),               [43, 56, 53, 54, 48, 52], None),
+        # calibration (notebook 2.11)
+        ("mean raw test score",                 r["testRisk"].mean(),                                   0.373,      3),
+        ("mean calibrated test score",          r["calibratedTestRisk"].mean(),                         0.162,      3),
+        ("score 0.5 as a probability",          r["thresholdAsProbability"],                            0.225,      3),
+        ("unweighted 0.24 as a probability",    r["unweightedAsProbability"],                           0.262,      3),
+        ("Brier raw",                           r["brier"]["raw"],                                      0.163,      3),
+        ("Brier calibrated",                    r["brier"]["calibrated"],                               0.117,      3),
+        ("Brier base rate",                     r["brier"]["base rate"],                                0.135,      3),
+        # misses, seen data, column drop (notebook 2.12, 2.13, 2.15)
+        ("overtime leavers found / all",        [int(missed.loc["Yes", "found"]), int(missed.loc["Yes", "leavers"])], [28, 34], None),
+        ("other leavers found / all",           [int(missed.loc["No", "found"]), int(missed.loc["No", "leavers"])],   [8, 25],  None),
+        ("training ROC-AUC (seen data)",        r["rocAucStages"]["training (seen data)"],              0.967,      3),
+        ("CV ROC-AUC without StockOptionLevel", r["dropCheck"].loc["without StockOptionLevel", "ROC-AUC"], 0.771,   3),
+        ("CV ROC-AUC without OverTime",         r["dropCheck"].loc["without OverTime", "ROC-AUC"],      0.763,      3),
+        # threshold as a business decision (notebook 2.16)
+        ("cheapest threshold on training",      r["cheapestThreshold"],                                 0.33,       2),
+        ("talks per option",                    options["talks"].tolist(),                              [0, 80, 95, 186], None),
+        ("total cost per option",               options["total cost"].tolist(),                         [1475000, 1245000, 1230000, 1223000], None),
+        # local explanations (notebook 3.1, 3.4)
+        ("rows of the three employees",         [int(row) for row in r["chosenEmployees"].values()],    [688, 16, 1111], None),
+        ("LIME fit high risk",                  explanations["High risk"][1],                           0.64,       2),
+        ("LIME fit borderline",                 explanations["Borderline"][1],                          0.42,       2),
+        ("LIME fit low risk",                   explanations["Low risk"][1],                            0.44,       2),
+        ("LIME top weight high risk",           explanations["High risk"][0]["weight"].iloc[0],         0.145,      3),
+        ("LIME top weight borderline",          explanations["Borderline"][0]["weight"].iloc[0],        0.150,      3),
+        ("LIME top weight low risk",            explanations["Low risk"][0]["weight"].iloc[0],          -0.145,     3),
+        ("LIME factors high risk",              explanations["High risk"][0]["factor"].tolist(),
+                                                ["OverTime=Yes", "StockOptionLevel <= 0.00", "MonthlyIncome <= 2944.00", "YearsAtCompany <= 3.00",
+                                                 "TotalWorkingYears <= 6.00", "YearsWithCurrManager <= 2.00", "JobLevel <= 1.00", "Department=Sales"], None),
+        # global explanations (notebook 3.5-3.8)
+        ("importance top 5",                    list(r["importance"].index[:5]),
+                                                ["OverTime", "StockOptionLevel", "MonthlyIncome", "JobSatisfaction", "JobLevel"], None),
+        ("importance OverTime",                 r["importance"].loc["OverTime", "mean drop"],           0.0870,     4),
+        ("importance StockOptionLevel",         r["importance"].loc["StockOptionLevel", "mean drop"],   0.0222,     4),
+        ("columns with about zero importance",  r["nearZero"],                                          17,         None),
+        ("averaged LIME top 5",                 list(r["averagedLime"].index[:5]),
+                                                ["OverTime", "StockOptionLevel", "Department", "MonthlyIncome", "YearsAtCompany"], None),
+        ("averaged LIME OverTime",              r["averagedLime"].loc["OverTime"],                      0.147,      3),
+        ("averaged LIME StockOptionLevel",      r["averagedLime"].loc["StockOptionLevel"],              0.066,      3),
+        ("stability high risk: TotalWorkingYears", int(r["stability"]["High risk"].get("TotalWorkingYears <= 6.00", 0)), 7, None),
+        ("stability borderline: DailyRate",     int(r["stability"]["Borderline"].get("DailyRate <= 469.00", 0)),       8, None),
+    ]
+
+    expectedRiskGroups  =   {   # employees, attrition % in the group, attrition % in the rest (notebook 4.3)
+        "Overtime"              :   (416, 30.5, 10.4),
+        "No stock options"      :   (631, 24.4, 9.9),
+        "Travels frequently"    :   (277, 24.9, 14.1),
+        "Income 3,000 or less"  :   (395, 28.6, 11.5),
+        "First year"            :   (215, 34.9, 12.9),
+    }
+    for name, (count, rateGroup, rateRest) in expectedRiskGroups.items():
+        row             =   r["riskGroupTable"].loc[name]
+        checks         +=   [(f"risk group {name}: employees",       int(row["employees"]),      count,      None),
+                             (f"risk group {name}: attrition %",     row["attrition % group"],   rateGroup,  1),
+                             (f"risk group {name}: rest %",          row["attrition % rest"],    rateRest,   1)]
+
+    return checks
+
+
+def matches(value, expected, decimals):
+    """
+    True when `value` rounds to `expected` at `decimals` places, or is exactly equal when decimals is None.
+    """
+    if decimals is None:
+        return value == expected
+    return abs(float(value) - expected) <= 0.5 * 10 ** -decimals + 1e-9
+
+
+def parityCheck(results):
+    """
+    Compare the results with the notebook. Prints a summary and returns the differences (empty list = all match).
+    """
+    checks          =   notebookNumbers(results)
+    failures        =   [f"{what}: here {value if decimals is None else round(float(value), decimals + 2)}, notebook {expected}"
+                         for what, value, expected, decimals in checks if not matches(value, expected, decimals)]
+
+    print(f"\nCheck against the notebook: {len(checks) - len(failures)} of {len(checks)} numbers match")
+    for failure in failures:
+        print(f"    DIFFERENT  {failure}")
+
+    return failures
+
+
+# ----- Save, load, out of date? -----
+def fingerprint(paths):
+    """
+    Short hash of the files' contents. Line endings are ignored, so Windows and Mac checkouts give the same hash.
+    """
+    digest          =   hashlib.sha256()
+    for path in paths:
+        digest.update(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+    return digest.hexdigest()[:16]
+
+
+def codeFingerprint():
+    return fingerprint([SOURCE_PATH / name for name in PIPELINE_FILES])
+
+
+def dataFingerprint():
+    return fingerprint([DATA_PATH])
+
+
+def saveArtifacts(results, models, meta):
+    """
+    Write results.joblib, model.joblib and meta.json to artifacts/.
+    """
+    ARTIFACTS_PATH.mkdir(exist_ok=True)
+    joblib.dump(results, RESULTS_FILE, compress=3)
+    joblib.dump(models, MODEL_FILE, compress=3)
+    META_FILE.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def loadArtifacts():
+    """
+    The saved results, models and meta data. Raises FileNotFoundError when prepare.py has not run yet.
+    """
+    return joblib.load(RESULTS_FILE), joblib.load(MODEL_FILE), json.loads(META_FILE.read_text(encoding="utf-8"))
+
+
+def outOfDateReasons(meta):
+    """
+    Why the saved results may not match the current code or data (empty list = up to date).
+    """
+    reasons         =   []
+    if meta["codeFingerprint"] != codeFingerprint():
+        reasons.append("the code in src/ changed")
+    if meta["dataFingerprint"] != dataFingerprint():
+        reasons.append("the data file changed")
+    if meta["notebookCheck"] != "passed":
+        reasons.append("the check against the notebook was skipped")
+    return reasons
+
+
+# ----- Run from the command line -----
+def main():
+    parser          =   argparse.ArgumentParser(description="Run the pipeline once and save the results for the dashboard.")
+    parser.add_argument("--search", action="store_true",
+                        help="also run the random search from notebook 2.5 (about 4 minutes)")
+    parser.add_argument("--skip-check", action="store_true",
+                        help="save even if numbers differ from the notebook (experiments only; the dashboard then warns)")
+    arguments       =   parser.parse_args()
+
+    started             =   time.time()
+    results, models     =   runPipeline(runSearch=arguments.search)
+    failures            =   parityCheck(results)
+
+    if failures and not arguments.skip_check:
+        print("\nNothing saved: the results differ from the notebook. Change the notebook and src/ together,\n"
+              "or run with --skip-check for an experiment.")
+        sys.exit(1)
+
+    meta            =   {
+        "created"           :   datetime.now().isoformat(timespec="seconds"),
+        "seconds"           :   round(time.time() - started),
+        "notebookCheck"     :   "passed" if not failures else f"skipped ({len(failures)} differences)",
+        "parameterSearch"   :   arguments.search,
+        "codeFingerprint"   :   codeFingerprint(),
+        "dataFingerprint"   :   dataFingerprint(),
+        "versions"          :   {"python": sys.version.split()[0]} |
+                                {package: version(package) for package in ["scikit-learn", "pandas", "numpy", "lime"]},
+    }
+    saveArtifacts(results, models, meta)
+
+    sizes           =   ", ".join(f"{path.name} {path.stat().st_size / 1024:.0f} KB" for path in [RESULTS_FILE, MODEL_FILE, META_FILE])
+    print(f"\nSaved to {ARTIFACTS_PATH}: {sizes}")
+
+
+if __name__ == "__main__":
+    main()
