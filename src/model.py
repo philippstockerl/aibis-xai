@@ -19,10 +19,12 @@ from sklearn.preprocessing          import OneHotEncoder, StandardScaler
 from sklearn.tree                   import DecisionTreeClassifier
 
 from settings                       import (BOOTSTRAP_RESAMPLES, CALIBRATION_BINS, CLASS_WEIGHT, COLUMNS_PER_SPLIT,
-                                            COST_PER_LEAVER, COST_PER_TALK, DECISION_THRESHOLD, LOGREG_MAX_ITERATIONS,
-                                            MIN_EMPLOYEES_PER_LEAF, N_JOBS, NUMBER_OF_TREES, RANDOM_STATE,
-                                            ROBUSTNESS_SEEDS, SEARCH_DRAWS, SEARCH_SPACE, SHARE_KEPT_AFTER_TALK,
-                                            TEST_SHARE, THRESHOLD_GRID, TREE_MAX_DEPTH, TREE_MIN_EMPLOYEES_LEAF)
+                                            COST_PER_LEAVER, COST_PER_TALK, CV_FOLDS, DECISION_THRESHOLD,
+                                            GRID_COLUMNS_PER_SPLIT, GRID_LEAF_SIZES, GRID_TREE_COUNTS,
+                                            LOGREG_MAX_ITERATIONS, MIN_EMPLOYEES_PER_LEAF, N_JOBS, NUMBER_OF_TREES,
+                                            RANDOM_STATE, ROBUSTNESS_SEEDS, SEARCH_DRAWS, SEARCH_SPACE,
+                                            SHARE_KEPT_AFTER_TALK, TEST_SHARE, THRESHOLD_GRID, TREE_MAX_DEPTH,
+                                            TREE_MIN_EMPLOYEES_LEAF)
 
 
 # ----- The four models (notebook 2.3) -----
@@ -91,9 +93,57 @@ def compareModels(XTrain, yTrain, folds, textColumns, numberColumns):
     return pd.DataFrame(comparison).T
 
 
+def scoreSettings(XTrain, yTrain, folds, **settings):
+    """
+    Our forest with some settings changed: CV ROC-AUC (mean, spread, standard error), average precision and the
+    ROC-AUC on the training folds it learned from (close to 1 = it memorises them).
+    """
+    scores          =   cross_validate(makeForest().set_params(**settings), XTrain, yTrain, cv=folds,
+                                       scoring=["roc_auc", "average_precision"], return_train_score=True)
+    return {
+        "ROC-AUC"           :   scores["test_roc_auc"].mean(),
+        "± spread"          :   scores["test_roc_auc"].std(),
+        "standard error"    :   scores["test_roc_auc"].std(ddof=1) / np.sqrt(CV_FOLDS),
+        "avg precision"     :   scores["test_average_precision"].mean(),
+        "training ROC-AUC"  :   scores["train_roc_auc"].mean(),
+    }
+
+
+def settingsGrid(XTrain, yTrain, folds):
+    """
+    Small grid (notebook 2.5): every combination of leaf size and columns per split, with our 300 trees.
+    """
+    return pd.DataFrame([
+        {"employees per leaf": leaf, "columns per split": str(columns),
+         **scoreSettings(XTrain, yTrain, folds, min_samples_leaf=leaf, max_features=columns)}
+        for leaf in GRID_LEAF_SIZES for columns in GRID_COLUMNS_PER_SPLIT
+    ])
+
+
+def treeCurve(XTrain, yTrain, folds):
+    """
+    The number of trees from 25 to 800, with our other settings (notebook 2.5).
+    """
+    return pd.DataFrame([{"trees": trees, **scoreSettings(XTrain, yTrain, folds, n_estimators=trees)}
+                         for trees in GRID_TREE_COUNTS]).set_index("trees")
+
+
+def gridSummary(grid):
+    """
+    The best setting of the grid, ours, and how many settings lie within one standard error of the best (notebook 2.5).
+    """
+    best            =   grid.loc[grid["ROC-AUC"].idxmax()]
+    ours            =   grid[(grid["employees per leaf"] == MIN_EMPLOYEES_PER_LEAF) & (grid["columns per split"] == COLUMNS_PER_SPLIT)].iloc[0]
+    return {
+        "best"              :   best,
+        "ours"              :   ours,
+        "within one error"  :   int((grid["ROC-AUC"] >= best["ROC-AUC"] - best["standard error"]).sum()),
+    }
+
+
 def parameterSearch(XTrain, yTrain, folds):
     """
-    Random search over 60 forest settings (notebook 2.5). About 4 minutes, so prepare.py runs it only on request.
+    Manu's random search over 60 forest settings (notebook 2.5). About 4 minutes, so prepare.py runs it only on request.
     """
     search          =   RandomizedSearchCV(RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=N_JOBS), SEARCH_SPACE,
                                            n_iter=SEARCH_DRAWS, scoring="roc_auc", cv=folds, random_state=RANDOM_STATE)

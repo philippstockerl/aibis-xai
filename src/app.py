@@ -1,6 +1,6 @@
 """Passau MedCo attrition dashboard (AIBIS Exercise 2, group 1, explainable AI with LIME).
 
-    python src/prepare.py           once, and again after changes in src/ or the data (about 1.5 minutes)
+    python src/prepare.py           once, and again after changes in src/ or the data (about 3 minutes)
     streamlit run src/app.py        starts the dashboard; it only reads artifacts/ and starts at once
 
 Four pages: the one-slide dashboard for the management board, the threshold as a business decision, what-if and

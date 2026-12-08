@@ -1,7 +1,7 @@
 """Run the whole pipeline once and save the results for the dashboard in artifacts/.
 
-    python src/prepare.py               about 1.5 minutes
-    python src/prepare.py --search      also runs the random search from notebook 2.5 (about 4 minutes more)
+    python src/prepare.py               about 3 minutes
+    python src/prepare.py --search      also runs Manu's random search from notebook 2.5 (about 4 minutes more)
 
 Before saving, the results are compared with the numbers the final notebook prints. On any difference nothing is
 saved, so the dashboard never shows other numbers than the notebook. Run this again after every change in the data
@@ -62,8 +62,12 @@ def runPipeline(runSearch=False):
     step("Cross-validation of the four models")
     comparison          =   model.compareModels(XTrain, yTrain, folds, textColumns, numberColumns)
 
+    step("Small grid over the forest settings and the number of trees (about 75 s)")
+    settingsGrid        =   model.settingsGrid(XTrain, yTrain, folds)
+    treeCurve           =   model.treeCurve(XTrain, yTrain, folds)
+
     if runSearch:
-        step("Random search over 60 forest settings (about 4 minutes)")
+        step("Manu's random search over 60 forest settings (about 4 minutes)")
     search              =   model.parameterSearch(XTrain, yTrain, folds) if runSearch else None
 
     step("Training the final models")
@@ -144,6 +148,9 @@ def runPipeline(runSearch=False):
         "yTest"                     :   yTest,
         # models and test set
         "comparison"                :   comparison,
+        "settingsGrid"              :   settingsGrid,
+        "treeCurve"                 :   treeCurve,
+        "gridSummary"               :   model.gridSummary(settingsGrid),
         "search"                    :   search,
         "testScores"                :   testScores,
         "testRisk"                  :   testRisk,
@@ -205,6 +212,8 @@ def notebookNumbers(results):
     options             =   r["thresholdOptions"]
     missed              =   r["missedByOvertime"]
     explanations        =   r["explanations"]
+    grid                =   r["gridSummary"]
+    byLeaf              =   r["settingsGrid"][r["settingsGrid"]["columns per split"] == "sqrt"].set_index("employees per leaf")
 
     checks              =   [
         # data (notebook 1.2, 1.8, 2.2)
@@ -223,6 +232,20 @@ def notebookNumbers(results):
         ("CV ROC-AUC random forest",            r["comparison"].loc["Random forest", "ROC-AUC"],        0.787,      3),
         ("CV spread random forest",             r["comparison"].loc["Random forest", "± spread"],       0.041,      3),
         ("CV avg precision random forest",      r["comparison"].loc["Random forest", "avg precision"],  0.516,      3),
+        # which settings? small grid (notebook 2.5)
+        ("grid: our CV ROC-AUC",                grid["ours"]["ROC-AUC"],                                0.787,      3),
+        ("grid: best CV ROC-AUC",               grid["best"]["ROC-AUC"],                                0.798,      3),
+        ("grid: best setting",                  [int(grid["best"]["employees per leaf"]), grid["best"]["columns per split"]],
+                                                                                                        [5, "sqrt"], None),
+        ("grid: standard error of the best",    grid["best"]["standard error"],                         0.020,      3),
+        ("grid: settings within one error",     grid["within one error"],                               21,         None),
+        ("grid: training ROC-AUC, 1 per leaf",  byLeaf.loc[1, "training ROC-AUC"],                      1.000,      3),
+        ("grid: training ROC-AUC, 5 per leaf",  byLeaf.loc[5, "training ROC-AUC"],                      0.996,      3),
+        ("grid: training ROC-AUC, 10 per leaf", byLeaf.loc[10, "training ROC-AUC"],                     0.967,      3),
+        ("grid: CV ROC-AUC, 40 per leaf",       byLeaf.loc[40, "ROC-AUC"],                              0.780,      3),
+        ("grid: avg precision, 40 per leaf",    byLeaf.loc[40, "avg precision"],                        0.500,      3),
+        ("trees: CV ROC-AUC with 100",          r["treeCurve"].loc[100, "ROC-AUC"],                     0.786,      3),
+        ("trees: CV ROC-AUC with 800",          r["treeCurve"].loc[800, "ROC-AUC"],                     0.791,      3),
         # which threshold? (notebook 2.7)
         ("best-F1 threshold",                   r["bestThreshold"],                                     0.47,       2),
         ("best F1",                             r["f1ByThreshold"].max(),                               0.498,      3),
@@ -397,7 +420,7 @@ def outOfDateReasons(meta):
 def main():
     parser          =   argparse.ArgumentParser(description="Run the pipeline once and save the results for the dashboard.")
     parser.add_argument("--search", action="store_true",
-                        help="also run the random search from notebook 2.5 (about 4 minutes)")
+                        help="also run Manu's random search from notebook 2.5 (about 4 minutes)")
     parser.add_argument("--skip-check", action="store_true",
                         help="save even if numbers differ from the notebook (experiments only; the dashboard then warns)")
     arguments       =   parser.parse_args()

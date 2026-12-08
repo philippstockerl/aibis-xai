@@ -36,7 +36,7 @@ TEST_SHARE              =   0.25        # 25% of employees held back for the fin
 CV_FOLDS                =   5           # cross-validation folds inside the training data
 
 # ----- Random forest, the main model (notebook 2.0) -----
-NUMBER_OF_TREES         =   300         # more trees = steadier average; little changes beyond a few hundred
+NUMBER_OF_TREES         =   300         # more trees = steadier average; no gain beyond about 100 (2.5)
 MIN_EMPLOYEES_PER_LEAF  =   10          # every end leaf holds at least 10 employees: no memorising single people
 COLUMNS_PER_SPLIT       =   "sqrt"      # each split looks at a random 5 of the 27 columns, so the trees differ
 CLASS_WEIGHT            =   "balanced"  # a leaver counts about 5x a stayer, because only 16% left
@@ -48,6 +48,9 @@ TREE_MIN_EMPLOYEES_LEAF =   20
 LOGREG_MAX_ITERATIONS   =   2000        # enough steps for the solver to finish
 
 # ----- Checks (notebook 2.0) -----
+GRID_LEAF_SIZES         =   [1, 2, 5, 10, 20, 40]               # employees per leaf tried in the small grid (2.5)
+GRID_COLUMNS_PER_SPLIT  =   ["sqrt", "log2", 0.3, 0.5]          # columns per split tried: 5, 4, 8 or 13 of the 27
+GRID_TREE_COUNTS        =   [25, 50, 100, 200, 300, 500, 800]   # forest sizes tried with our other settings
 SEARCH_DRAWS            =   60          # random setting combinations tried (only with prepare.py --search, about 4 minutes)
 SEARCH_SPACE            =   {
     "n_estimators"          :   randint(200, 601),

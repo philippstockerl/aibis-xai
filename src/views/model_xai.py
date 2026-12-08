@@ -12,7 +12,8 @@ from sklearn.metrics                import precision_recall_curve, roc_curve
 
 import ui
 
-from settings                       import (AVERAGED_LIME_EMPLOYEES, BOOTSTRAP_RESAMPLES, DECISION_THRESHOLD,
+from settings                       import (AVERAGED_LIME_EMPLOYEES, BOOTSTRAP_RESAMPLES, COLUMNS_PER_SPLIT,
+                                            DECISION_THRESHOLD, GRID_COLUMNS_PER_SPLIT, GRID_LEAF_SIZES,
                                             IMPORTANCE_REPEATS, LIME_FACTORS, LIME_SAMPLES, MIN_EMPLOYEES_PER_LEAF,
                                             NUMBER_OF_TREES, SEARCH_DRAWS, STABILITY_SEEDS, TOP_FACTORS)
 
@@ -95,15 +96,91 @@ with choice:
                        f"counts about 5× a stayer) · warning above {line:.2f} · seed 42. Age, gender and marital status are "
                        "never inputs."))
         st.write("")
-        searchText          =   (f"A random search over {SEARCH_DRAWS} setting combinations gains only about 0.014 CV ROC-AUC, "
-                                 f"less than the spread between folds (about {comparison.loc['Random forest', spreadColumn]:.2f}): "
-                                 "noise. The regularised forest gives smoother scores for LIME.")
+        searchText          =   (f"Manu's random search over {SEARCH_DRAWS} combinations of 7 settings (also depth, class weights "
+                                 "and sample share) gains only about 0.014 CV ROC-AUC, less than the spread between folds (about "
+                                 f"{comparison.loc['Random forest', spreadColumn]:.2f}): noise. Nothing in a wider space is clearly better.")
         if results["search"] is None:
             searchText          +=  " (Saved results without the search; run <code>python src/prepare.py --search</code> to repeat it, about 4 minutes.)"
         else:
             search              =   results["search"]
             searchText          +=  f" This run: best {search['bestScore']:.3f} ± {search['bestSpread']:.3f}, settings {search['bestSettings']}."
-        ui.html(ui.rec("Settings checked (notebook 2.5)", searchText))
+        ui.html(ui.rec("Wider check: Manu's random search (notebook 2.5)", searchText))
+
+    # ----- Which settings? The small grid (notebook 2.5) -----
+    grid                =   results["settingsGrid"]
+    trees               =   results["treeCurve"]
+    summary             =   results["gridSummary"]
+    best, ours          =   summary["best"], summary["ours"]
+    columnOrder         =   [str(columns) for columns in GRID_COLUMNS_PER_SPLIT]
+    byLeaf              =   grid[grid["columns per split"] == COLUMNS_PER_SPLIT]
+    st.write("")
+    st.markdown("#### Which settings? A small grid (notebook 2.5)")
+    heatColumn, leafColumn, treeColumn  =   st.columns(3, gap="large")
+    with heatColumn:
+        ui.legend([("box", ui.ORANGE, f"CV ROC-AUC with {NUMBER_OF_TREES} trees"), ("box", ui.TEXT, "box = ours")])
+        base                =   alt.Chart(grid).encode(
+            x               =   alt.X("columns per split:O", sort=columnOrder, title="Columns per split",
+                                      axis=alt.Axis(labelAngle=0, orient="top")),
+            y               =   alt.Y("employees per leaf:O", sort=GRID_LEAF_SIZES, title="Employees per leaf"),
+            tooltip         =   [alt.Tooltip("employees per leaf:O", title="Employees per leaf"),
+                                 alt.Tooltip("columns per split:N", title="Columns per split"),
+                                 alt.Tooltip("ROC-AUC:Q", title="CV ROC-AUC", format=".3f"),
+                                 alt.Tooltip("standard error:Q", format=".3f"),
+                                 alt.Tooltip("training ROC-AUC:Q", title="Training ROC-AUC", format=".3f")],
+        )
+        cells               =   base.mark_rect(stroke="#FFFFFF", strokeWidth=2).encode(color=alt.Color(
+            "ROC-AUC:Q", scale=alt.Scale(domain=[0.70, 0.85], range=[ui.ORANGE_LIGHT, ui.ORANGE]), legend=None))
+        values              =   base.mark_text(color=ui.TEXT, fontSize=11).encode(text=alt.Text("ROC-AUC:Q", format=".3f"))
+        ourCell             =   base.transform_filter(f"datum['employees per leaf'] == {MIN_EMPLOYEES_PER_LEAF} && "
+                                                      f"datum['columns per split'] == '{COLUMNS_PER_SPLIT}'").mark_rect(
+            fill=None, stroke=ui.TEXT, strokeWidth=3)
+        ui.show(cells + values + ourCell, height=250)
+    with leafColumn:
+        ui.legend([("dot", ui.GREY, "Training folds (seen)"), ("dot", ui.ORANGE, "Cross-validation (unseen)"),
+                   ("dash", ui.TEXT, f"Ours ({MIN_EMPLOYEES_PER_LEAF})")])
+        lines               =   byLeaf.melt(id_vars=["employees per leaf"], value_vars=["training ROC-AUC", "ROC-AUC"],
+                                            var_name="measure", value_name="score")
+        lines["measure"]    =   lines["measure"].map({"training ROC-AUC": "Training folds (seen)", "ROC-AUC": "Cross-validation (unseen)"})
+        chart               =   alt.Chart(lines).encode(
+            x               =   alt.X("employees per leaf:O", sort=GRID_LEAF_SIZES, title=f"Employees per leaf ({COLUMNS_PER_SPLIT})",
+                                      axis=alt.Axis(labelAngle=0)),
+            y               =   alt.Y("score:Q", title="ROC-AUC", scale=alt.Scale(domain=[0.75, 1.0])),
+            color           =   alt.Color("measure:N", scale=alt.Scale(domain=["Training folds (seen)", "Cross-validation (unseen)"],
+                                                                       range=[ui.GREY, ui.ORANGE]), legend=None),
+            tooltip         =   [alt.Tooltip("employees per leaf:O", title="Employees per leaf"), alt.Tooltip("measure:N", title=" "),
+                                 alt.Tooltip("score:Q", title="ROC-AUC", format=".3f")],
+        )
+        rule                =   alt.Chart(pd.DataFrame({"x": [MIN_EMPLOYEES_PER_LEAF]})).mark_rule(color=ui.TEXT, strokeDash=[4, 3]).encode(
+            x=alt.X("x:O", sort=GRID_LEAF_SIZES))
+        ui.show(chart.mark_line(strokeWidth=2) + chart.mark_circle(size=60, opacity=1) + rule, height=250)
+    with treeColumn:
+        ui.legend([("box", ui.ORANGE, "CV ROC-AUC ± one standard error"), ("dash", ui.TEXT, f"Ours ({NUMBER_OF_TREES})")])
+        curve               =   trees.reset_index().assign(lower=lambda table: table["ROC-AUC"] - table["standard error"],
+                                                           upper=lambda table: table["ROC-AUC"] + table["standard error"])
+        order               =   list(curve["trees"])
+        base                =   alt.Chart(curve).encode(x=alt.X("trees:O", sort=order, title="Trees, our other settings",
+                                                                axis=alt.Axis(labelAngle=0)))
+        band                =   base.mark_area(color=ui.ORANGE, opacity=0.15).encode(
+            y=alt.Y("lower:Q", title="CV ROC-AUC", scale=alt.Scale(domain=[0.74, 0.82])), y2="upper:Q")
+        line_               =   base.encode(y="ROC-AUC:Q", tooltip=[alt.Tooltip("trees:O", title="Trees"),
+                                                                    alt.Tooltip("ROC-AUC:Q", title="CV ROC-AUC", format=".3f"),
+                                                                    alt.Tooltip("standard error:Q", format=".3f")])
+        rule                =   alt.Chart(pd.DataFrame({"x": [NUMBER_OF_TREES]})).mark_rule(color=ui.TEXT, strokeDash=[4, 3]).encode(
+            x=alt.X("x:O", sort=order))
+        ui.show(band + line_.mark_line(color=ui.ORANGE, strokeWidth=2) + line_.mark_circle(color=ui.ORANGE, size=60, opacity=1)
+                + rule, height=250)
+    leaf                =   byLeaf.set_index("employees per leaf")
+    small               =   leaf.loc[[size for size in GRID_LEAF_SIZES if size < MIN_EMPLOYEES_PER_LEAF], "training ROC-AUC"]
+    ui.note(f"**Plateau:** {summary['within one error']} of {len(grid)} settings lie within one standard error "
+            f"({best['standard error']:.3f}) of the best ({best['employees per leaf']} per leaf, {best['columns per split']}: "
+            f"{best['ROC-AUC']:.3f}); ours scores {ours['ROC-AUC']:.3f}. The settings are not where the accuracy comes from. "
+            f"**Employees per leaf:** below {MIN_EMPLOYEES_PER_LEAF} the forest fits its training folds almost perfectly "
+            f"(training ROC-AUC {small.min():.3f}–{small.max():.3f}): it memorises single employees. {MIN_EMPLOYEES_PER_LEAF} is "
+            f"the smallest leaf size where that stops ({leaf.loc[MIN_EMPLOYEES_PER_LEAF, 'training ROC-AUC']:.3f}) while the unseen "
+            f"score stays on the plateau; at {GRID_LEAF_SIZES[-1]} the unseen score and average precision start to fall "
+            f"({leaf.loc[GRID_LEAF_SIZES[-1], 'ROC-AUC']:.3f}, {leaf.loc[GRID_LEAF_SIZES[-1], 'avg precision']:.3f}). "
+            f"**Columns per split:** 13 of 27 (0.5) is the lowest at every leaf size. **Trees:** no gain after about 100 "
+            f"({trees.loc[100, 'ROC-AUC']:.3f}, {trees.loc[800, 'ROC-AUC']:.3f} with 800).")
 
 
 # ----- Test set (notebook 2.8, 2.12-2.14) -----

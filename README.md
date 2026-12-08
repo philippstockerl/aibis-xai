@@ -45,11 +45,11 @@ Opens the dashboard in the browser, usually at http://localhost:8501. Press `Ctr
 uv run src/prepare.py
 ```
 
-Runs the whole pipeline once (about 1.5 minutes) and saves the results for the dashboard in `artifacts/`. Before saving, it compares 90 numbers with the ones the notebook prints. If any number differs, it saves nothing and stops with an error, so the dashboard never shows other numbers than the notebook.
+Runs the whole pipeline once (about 3 minutes) and saves the results for the dashboard in `artifacts/`. Before saving, it compares 102 numbers with the ones the notebook prints. If any number differs, it saves nothing and stops with an error, so the dashboard never shows other numbers than the notebook.
 
 | Option | Effect |
 |---|---|
-| `--search` | also runs the random search over 60 forest settings from notebook 2.5 (about 4 minutes more) |
+| `--search` | also runs Manu's random search over 60 forest settings from notebook 2.5 (about 4 minutes more) |
 | `--skip-check` | saves even if numbers differ from the notebook; for experiments only, the dashboard then shows a warning |
 
 Run it again after changing the data or one of `settings.py`, `data.py`, `model.py`, `explain.py`, `whatif.py` and `prepare.py`. The dashboard's sidebar warns when the saved results no longer match the code or the data. Changes to `app.py`, `ui.py` or `views/` only need a restart of the dashboard.
@@ -69,13 +69,13 @@ uv run --with jupyter jupyter lab
 ```mermaid
 flowchart LR
     csv[("data/attrition_dataset.csv")] --> prepare
-    subgraph prepare ["prepare.py: once, about 1.5 minutes"]
+    subgraph prepare ["prepare.py: once, about 3 minutes"]
         direction TB
         data["data.py<br/>clean table, inputs, split"] --> model["model.py<br/>models, threshold, calibration, costs"]
         model --> explain["explain.py<br/>LIME, importance, partial dependence"]
         explain --> whatif["whatif.py<br/>overtime and lever what-if"]
     end
-    notebook[["final notebook"]] -. "90 numbers checked" .-> prepare
+    notebook[["final notebook"]] -. "102 numbers checked" .-> prepare
     prepare --> artifacts[("artifacts/<br/>results, model, meta")]
     artifacts --> app["app.py + views/<br/>four dashboard pages"]
 ```
@@ -116,7 +116,22 @@ Design rules:
 | Logistic regression | one-hot text columns, scaled numbers | 0.836 ± 0.040 |
 | **Random forest** (main model) | 300 trees, at least 10 employees per leaf, 5 of 27 columns per split | 0.787 ± 0.041 |
 
-All models use balanced class weights, because only 16.1% of employees left. We keep the forest although logistic regression ranks about as well: it finds combinations such as overtime × job level by itself, needs no scaling or one-hot coding (so LIME keeps readable categories), and gives better precision and F1 at our threshold. A random search over 60 settings gains only 0.014 CV ROC-AUC, less than the spread between folds.
+All models use balanced class weights, because only 16.1% of employees left. We keep the forest although logistic regression ranks about as well: it finds combinations such as overtime × job level by itself, needs no scaling or one-hot coding (so LIME keeps readable categories), and gives better precision and F1 at our threshold.
+
+### Why these settings?
+
+Notebook 2.5 checks the forest's settings in two ways, both with CV ROC-AUC on the training folds:
+
+- **Small grid:** every combination of 6 leaf sizes (1 to 40 employees) and 4 values for the columns per split (24 forests with 300 trees), then 25 to 800 trees with our other settings. It also records the ROC-AUC on the training folds themselves, which shows how much a forest memorises.
+- **Manu's random search:** 60 random combinations of 7 settings, including depth, class weights and sample share. It takes about 4 minutes, so `prepare.py` runs it only with `--search`.
+
+| Setting | Ours | What the grid shows |
+|---|---|---|
+| Employees per leaf | 10 | 21 of 24 settings score within one standard error (0.020) of the best (5 per leaf: 0.798; ours: 0.787). Below 10 the forest fits its training folds almost perfectly (training ROC-AUC 0.996 to 1.000), so it memorises single employees; 10 is the smallest leaf size where that stops (0.967). At 40 the unseen score starts to fall (0.780). |
+| Columns per split | 5 of 27 (sqrt) | 4 or 5 columns are at or near the top; 13 of 27 is the lowest at every leaf size. |
+| Trees | 300 | No gain after about 100 trees (0.786; 0.791 with 800). 300 keeps the averaged scores steady for LIME. |
+
+The random search gains only 0.014 CV ROC-AUC, less than the spread between folds. Neither check finds a clearly better setting, so the fixed settings stay.
 
 ### Threshold and calibration
 
@@ -166,7 +181,8 @@ The what-if parts show how the model reacts, not that a measure works in reality
 
 | Function | Returns |
 |---|---|
-| `candidateModels(...)`, `compareModels(...)`, `parameterSearch(...)`, `trainModels(...)` | the four models, their cross-validation comparison, the random search and the trained models |
+| `candidateModels(...)`, `compareModels(...)`, `trainModels(...)` | the four models, their cross-validation comparison and the trained models |
+| `scoreSettings(...)`, `settingsGrid(...)`, `treeCurve(...)`, `gridSummary(grid)`, `parameterSearch(...)` | the small grid, the tree curve and Manu's random search (notebook 2.5) |
 | `outOfFoldScores(...)`, `f1ByThreshold(actual, scores)` | the threshold check on training data |
 | `testResults(...)`, `testTable(actual, testScores)`, `missedByOvertime(...)` | test results |
 | `bootstrapRanges(...)`, `splitRobustness(X, y)`, `dropCheck(...)` | uncertainty: redraws, six other splits, leaving out a column |
@@ -196,7 +212,7 @@ The what-if parts show how the model reacts, not that a measure works in reality
 | Function | Purpose |
 |---|---|
 | `runPipeline(runSearch)` | all results in the notebook's order, plus the forest and the calibrator |
-| `parityCheck(results)` | compare 90 numbers with the notebook |
+| `parityCheck(results)` | compare 102 numbers with the notebook |
 | `loadArtifacts()`, `outOfDateReasons(meta)` | used by the dashboard: load the results, and say why they may be out of date |
 
 ### Settings

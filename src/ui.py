@@ -122,7 +122,7 @@ def loadOrStop():
     try:
         return artifacts()
     except FileNotFoundError:
-        st.error("No saved results yet. Run `python src/prepare.py` once (about 1.5 minutes), then reload this page.")
+        st.error("No saved results yet. Run `python src/prepare.py` once (about 3 minutes), then reload this page.")
         st.stop()
 
 
