@@ -36,11 +36,20 @@ TEST_SHARE              =   0.25        # 25% of employees held back for the fin
 CV_FOLDS                =   5           # cross-validation folds inside the training data
 
 # ----- Random forest, the main model (notebook 2.0) -----
-NUMBER_OF_TREES         =   300         # more trees = steadier average; no gain beyond about 100 (2.5)
-MIN_EMPLOYEES_PER_LEAF  =   10          # every end leaf holds at least 10 employees: no memorising single people
-COLUMNS_PER_SPLIT       =   "sqrt"      # each split looks at a random 5 of the 27 columns, so the trees differ
-CLASS_WEIGHT            =   "balanced"  # a leaver counts about 5x a stayer, because only 16% left
-DECISION_THRESHOLD      =   0.5         # warn when the risk score is above 0.5
+ONE_HOT_COLUMNS         =   ["BusinessTravel", "Department", "EducationField", "JobRole", "OverTime"]
+                                        # the text columns: one-hot inside the forest's pipeline (2.3), so LIME, the
+                                        # what-if and the dashboard still work on the 27 readable columns
+# Chosen by the random search in 2.5 (SEARCH_SPACE below, 60 draws, 5-fold CV ROC-AUC on the training data only):
+# the simplest draw within one standard error of the best (one-standard-error rule)
+NUMBER_OF_TREES         =   243         # trees that vote
+MAX_DEPTH               =   6           # at most 6 questions from the root to a leaf
+MIN_EMPLOYEES_PER_LEAF  =   18          # every end leaf holds at least 18 employees
+MIN_EMPLOYEES_PER_SPLIT =   27          # a group is split only if it holds at least 27 employees
+COLUMNS_PER_SPLIT       =   "log2"      # each split looks at a random 5 of the 45 one-hot columns, so the trees differ
+SAMPLE_PER_TREE         =   0.9         # each tree learns from a random 90% of the training employees
+CLASS_WEIGHT            =   "balanced"  # fixed, not searched: a leaver counts about 5x a stayer, because only 16% left;
+                                        # this puts the best cut-off near the standard 0.5 (2.7)
+DECISION_THRESHOLD      =   0.53        # warn above 0.53: the best F1 on out-of-fold training scores (2.7), not on the test set
 
 # ----- Comparison models (notebook 2.0) -----
 TREE_MAX_DEPTH          =   4           # a single tree that is still readable
@@ -48,17 +57,16 @@ TREE_MIN_EMPLOYEES_LEAF =   20
 LOGREG_MAX_ITERATIONS   =   2000        # enough steps for the solver to finish
 
 # ----- Checks (notebook 2.0) -----
-GRID_LEAF_SIZES         =   [1, 2, 5, 10, 20, 40]               # employees per leaf tried in the small grid (2.5)
-GRID_COLUMNS_PER_SPLIT  =   ["sqrt", "log2", 0.3, 0.5]          # columns per split tried: 5, 4, 8 or 13 of the 27
-GRID_TREE_COUNTS        =   [25, 50, 100, 200, 300, 500, 800]   # forest sizes tried with our other settings
-SEARCH_DRAWS            =   60          # random setting combinations tried (only with prepare.py --search, about 4 minutes)
-SEARCH_SPACE            =   {
+GRID_LEAF_SIZES         =   sorted({1, 2, 5, 10, 20, 40, MIN_EMPLOYEES_PER_LEAF})   # employees per leaf in the small grid (2.5)
+GRID_COLUMNS_PER_SPLIT  =   ["sqrt", "log2", 0.3, 0.5]          # columns per split tried: 6, 5, 13 or 22 of the 45 one-hot columns
+GRID_TREE_COUNTS        =   sorted({25, 50, 100, 200, 300, 500, 800, NUMBER_OF_TREES})   # forest sizes tried with our other settings
+SEARCH_DRAWS            =   60          # random setting combinations tried (only with prepare.py --search, about 10 minutes)
+SEARCH_SPACE            =   {           # class weights are fixed (CLASS_WEIGHT), not searched
     "n_estimators"          :   randint(200, 601),
     "max_depth"             :   [3, 4, 5, 6, 8, 10, 12, 15, None],
     "min_samples_leaf"      :   randint(1, 21),
     "min_samples_split"     :   randint(2, 31),
     "max_features"          :   ["sqrt", "log2", 0.3, 0.5],
-    "class_weight"          :   [None, "balanced", "balanced_subsample"],
     "max_samples"           :   [0.5, 0.6, 0.7, 0.8, 0.9, None],
 }
 THRESHOLD_GRID          =   np.round(np.arange(0.05, 0.91, 0.01), 2)   # thresholds tried in the threshold check

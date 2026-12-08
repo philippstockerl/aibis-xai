@@ -1,12 +1,12 @@
 {
-  "created": "2026-12-08T16:05:15",
-  "seconds": 155,
+  "created": "2026-12-08T21:37:43",
+  "seconds": 1100,
   "notebookCheck": "passed",
-  "parameterSearch": false,
-  "codeFingerprint": "7528b6e628d8ace2",
+  "parameterSearch": true,
+  "codeFingerprint": "bba1d5df2032511d",
   "dataFingerprint": "e9f55fbf0a5c0583",
   "versions": {
-    "python": "3.12.2",
+    "python": "3.12.10",
     "scikit-learn": "1.9.1",
     "pandas": "3.1.1",
     "numpy": "2.5.5",

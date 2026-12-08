@@ -14,17 +14,20 @@ from sklearn.linear_model           import LogisticRegression
 from sklearn.metrics                import (accuracy_score, brier_score_loss, confusion_matrix, f1_score, precision_score,
                                             recall_score, roc_auc_score)
 from sklearn.model_selection        import RandomizedSearchCV, cross_val_predict, cross_validate, train_test_split
-from sklearn.pipeline               import make_pipeline
+from sklearn.pipeline               import Pipeline, make_pipeline
 from sklearn.preprocessing          import OneHotEncoder, StandardScaler
 from sklearn.tree                   import DecisionTreeClassifier
 
 from settings                       import (BOOTSTRAP_RESAMPLES, CALIBRATION_BINS, CLASS_WEIGHT, COLUMNS_PER_SPLIT,
                                             COST_PER_LEAVER, COST_PER_TALK, CV_FOLDS, DECISION_THRESHOLD,
                                             GRID_COLUMNS_PER_SPLIT, GRID_LEAF_SIZES, GRID_TREE_COUNTS,
-                                            LOGREG_MAX_ITERATIONS, MIN_EMPLOYEES_PER_LEAF, N_JOBS, NUMBER_OF_TREES,
-                                            RANDOM_STATE, ROBUSTNESS_SEEDS, SEARCH_DRAWS, SEARCH_SPACE,
-                                            SHARE_KEPT_AFTER_TALK, TEST_SHARE, THRESHOLD_GRID, TREE_MAX_DEPTH,
-                                            TREE_MIN_EMPLOYEES_LEAF)
+                                            LOGREG_MAX_ITERATIONS, MAX_DEPTH, MIN_EMPLOYEES_PER_LEAF,
+                                            MIN_EMPLOYEES_PER_SPLIT, N_JOBS, NUMBER_OF_TREES, ONE_HOT_COLUMNS,
+                                            RANDOM_STATE, ROBUSTNESS_SEEDS, SAMPLE_PER_TREE, SEARCH_DRAWS,
+                                            SEARCH_SPACE, SHARE_KEPT_AFTER_TALK, TEST_SHARE, THRESHOLD_GRID,
+                                            TREE_MAX_DEPTH, TREE_MIN_EMPLOYEES_LEAF)
+
+FOREST_STEP         =   "forest"    # name of the forest inside its pipeline; its settings are set as "forest__<name>"
 
 
 # ----- The four models (notebook 2.3) -----
@@ -54,13 +57,34 @@ def makeLogisticRegression(textColumns, numberColumns):
     return make_pipeline(preparation, LogisticRegression(class_weight=CLASS_WEIGHT, max_iter=LOGREG_MAX_ITERATIONS))
 
 
+def textColumnsIn(table):
+    """
+    The one-hot columns that `table` contains (the column-drop check in 2.15 removes OverTime).
+    """
+    return [column for column in ONE_HOT_COLUMNS if column in table.columns]
+
+
 def makeForest():
     """
-    Main model: random forest with the fixed settings from settings.py (notebook 2.0).
+    Main model (notebook 2.3): one-hot for the text columns, then the random forest with the settings the random
+    search chose (settings.py). It takes the 27 coded columns, so LIME, the what-if and the dashboard see readable
+    columns, while each split of the forest can single out one category, such as one job role.
     """
-    return RandomForestClassifier(n_estimators=NUMBER_OF_TREES, min_samples_leaf=MIN_EMPLOYEES_PER_LEAF,
-                                  max_features=COLUMNS_PER_SPLIT, class_weight=CLASS_WEIGHT,
-                                  random_state=RANDOM_STATE, n_jobs=N_JOBS)
+    oneHot          =   ColumnTransformer([("text", OneHotEncoder(handle_unknown="ignore", sparse_output=False), textColumnsIn)],
+                                          remainder="passthrough", verbose_feature_names_out=False)
+    forest          =   RandomForestClassifier(n_estimators=NUMBER_OF_TREES, max_depth=MAX_DEPTH,
+                                               min_samples_leaf=MIN_EMPLOYEES_PER_LEAF,
+                                               min_samples_split=MIN_EMPLOYEES_PER_SPLIT, max_features=COLUMNS_PER_SPLIT,
+                                               max_samples=SAMPLE_PER_TREE, class_weight=CLASS_WEIGHT,
+                                               random_state=RANDOM_STATE, n_jobs=N_JOBS)
+    return Pipeline([("onehot", oneHot), (FOREST_STEP, forest)])
+
+
+def forestSettings(**settings):
+    """
+    Forest settings by their scikit-learn names -> the names inside the pipeline ("forest__min_samples_leaf").
+    """
+    return {f"{FOREST_STEP}__{name}": value for name, value in settings.items()}
 
 
 def candidateModels(textColumns, numberColumns):
@@ -98,7 +122,7 @@ def scoreSettings(XTrain, yTrain, folds, **settings):
     Our forest with some settings changed: CV ROC-AUC (mean, spread, standard error), average precision and the
     ROC-AUC on the training folds it learned from (close to 1 = it memorises them).
     """
-    scores          =   cross_validate(makeForest().set_params(**settings), XTrain, yTrain, cv=folds,
+    scores          =   cross_validate(makeForest().set_params(**forestSettings(**settings)), XTrain, yTrain, cv=folds,
                                        scoring=["roc_auc", "average_precision"], return_train_score=True)
     return {
         "ROC-AUC"           :   scores["test_roc_auc"].mean(),
@@ -111,7 +135,7 @@ def scoreSettings(XTrain, yTrain, folds, **settings):
 
 def settingsGrid(XTrain, yTrain, folds):
     """
-    Small grid (notebook 2.5): every combination of leaf size and columns per split, with our 300 trees.
+    Small grid (notebook 2.5): every combination of leaf size and columns per split, with our other settings.
     """
     return pd.DataFrame([
         {"employees per leaf": leaf, "columns per split": str(columns),
@@ -141,18 +165,44 @@ def gridSummary(grid):
     }
 
 
+def simplestWithinOneError(draws, standardError):
+    """
+    The one-standard-error rule: of all draws that score within one standard error of the best, the simplest.
+    Simplest = most employees per leaf (memorises least), then the shallowest trees, then the fewest trees.
+    """
+    prefix          =   f"param_{FOREST_STEP}__"
+    candidates      =   draws[draws["mean_test_score"] >= draws["mean_test_score"].max() - standardError].copy()
+    candidates["depth"] =   [np.inf if pd.isna(depth) else float(depth) for depth in candidates[f"{prefix}max_depth"]]   # no limit = deepest
+    candidates      =   candidates.sort_values([f"{prefix}min_samples_leaf", "depth", f"{prefix}n_estimators"],
+                                               ascending=[False, True, True])
+    return candidates.index[0]
+
+
 def parameterSearch(XTrain, yTrain, folds):
     """
-    Manu's random search over 60 forest settings (notebook 2.5). About 4 minutes, so prepare.py runs it only on request.
+    Manu's random search over 60 forest settings (notebook 2.5), on the one-hot pipeline with balanced class weights.
+    The forest in settings.py is the simplest draw within one standard error of the best (one-standard-error rule).
+    About 10 minutes, so prepare.py runs it only on request.
     """
-    search          =   RandomizedSearchCV(RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=N_JOBS), SEARCH_SPACE,
-                                           n_iter=SEARCH_DRAWS, scoring="roc_auc", cv=folds, random_state=RANDOM_STATE)
+    search          =   RandomizedSearchCV(makeForest(), forestSettings(**SEARCH_SPACE), n_iter=SEARCH_DRAWS,
+                                           scoring="roc_auc", cv=folds, random_state=RANDOM_STATE)
     search.fit(XTrain, yTrain)
 
+    draws           =   pd.DataFrame(search.cv_results_)
+    best            =   draws.loc[search.best_index_]
+    standardError   =   best["std_test_score"] / np.sqrt(CV_FOLDS)
+    chosen          =   draws.loc[simplestWithinOneError(draws, standardError)]
+    prefix          =   f"{FOREST_STEP}__"
+
     return {
-        "bestScore"     :   search.best_score_,
-        "bestSpread"    :   search.cv_results_["std_test_score"][search.best_index_],
-        "bestSettings"  :   search.best_params_,
+        "bestScore"         :   search.best_score_,
+        "bestSpread"        :   best["std_test_score"],
+        "standardError"     :   standardError,
+        "bestSettings"      :   {name.removeprefix(prefix): value for name, value in search.best_params_.items()},
+        "chosenScore"       :   chosen["mean_test_score"],
+        "chosenSettings"    :   {name.removeprefix(prefix): value for name, value in chosen["params"].items()},
+        "withinOneError"    :   int((draws["mean_test_score"] >= search.best_score_ - standardError).sum()),
+        "scoreRange"        :   (draws["mean_test_score"].min(), draws["mean_test_score"].max()),
     }
 
 
@@ -174,7 +224,7 @@ def outOfFoldScores(XTrain, yTrain, folds, classWeight=CLASS_WEIGHT):
 
     classWeight=None gives Manu's route: the same forest without class weights.
     """
-    return cross_val_predict(makeForest().set_params(class_weight=classWeight), XTrain, yTrain,
+    return cross_val_predict(makeForest().set_params(**forestSettings(class_weight=classWeight)), XTrain, yTrain,
                              cv=folds, method="predict_proba")[:, 1]
 
 
@@ -367,12 +417,12 @@ def costByThreshold(actual, scores, **costs):
 
 def thresholdOptions(actual, testRisk, bestThreshold, cheapestThreshold, **costs):
     """
-    The four threshold options on the test set: no model, our default, best F1 and cheapest on training (notebook 2.16).
+    The four threshold options on the test set: no model, the standard 0.5, ours (best F1 on training) and cheapest on training (notebook 2.16).
     """
     options         =   {
         "no model (nobody warned)"                          :   1.0,
-        f"our default ({DECISION_THRESHOLD})"               :   DECISION_THRESHOLD,
-        f"best F1 on training ({bestThreshold:.2f})"        :   bestThreshold,
+        "standard threshold (0.5)"                          :   0.5,
+        f"ours = best F1 on training ({bestThreshold:.2f})" :   bestThreshold,
         f"cheapest on training ({cheapestThreshold:.2f})"   :   cheapestThreshold,
     }
     rows            =   []

@@ -108,7 +108,7 @@ def setInputs(values):
         st.session_state[key] = value
 
 
-ui.hero("What-if & LIME · AIBIS · Exercise 2 · Group 1 · LIME", "What would change the risk?",
+ui.hero("Check an employee · AIBIS · Exercise 2 · Group 1 · LIME", "What would change the risk?",
         "Change one employee's inputs and see how the risk score and its LIME explanation react, which levers would bring "
         "warned employees below the line, and what a package of measures would do for the company. Everything shows how "
         "the **model** reacts, not that a measure works in reality: a reason to test a measure, not proof that it works.")
