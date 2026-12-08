@@ -51,7 +51,7 @@ with risk:
         color=alt.Color("who:N", scale=alt.Scale(domain=["Group", "Rest of workforce"], range=[ui.ORANGE, ui.GREY]), legend=None))
     labels              =   base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="label:N")
     average             =   alt.Chart(pd.DataFrame({"rate": [companyRate]})).mark_rule(color=ui.TEXT, strokeDash=[4, 3], opacity=.7).encode(x="rate:Q")
-    ui.show(bars + labels + average, height=265, room=36)
+    ui.show(bars + labels + average, height=385, room=36)
     ui.html(f"<div class='callout'><div class='big'>{standout['attrition %']}%</div><div class='txt'>left among "
             f"<b>job level 1 with overtime</b>: {int(standout['employees'])} employees, {int(standout['leavers'])} of all "
             f"{keyFigures['leavers']} leavers</div></div>")
@@ -70,7 +70,7 @@ with drivers:
         tooltip         =   [alt.Tooltip("column:N", title="Column"), alt.Tooltip("drop:Q", title="ROC-AUC drop", format=".4f")],
     )
     ui.show(base.mark_bar(cornerRadiusEnd=4, color=ui.ORANGE, height={"band": .6})
-            + base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="text:N"), height=265, room=28)
+            + base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="text:N"), height=385, room=28)
 
     auc                 =   forestTest["ROC-AUC"]
     agreed              =   [ui.friendly(column).lower() for column in results["consistency"]["permutation importance"]
@@ -99,7 +99,7 @@ with case:
             f"{years} year{'' if years == 1 else 's'} at company</span></div>")
     ui.legend([("box", ui.ORANGE, "Pushes towards leaving"), ("box", ui.GREY_DARK, "Pushes towards staying")])
     factors, fit        =   results["explanations"][label]
-    ui.limeChart(factors, height=205, limit=5)
+    ui.limeChart(factors, height=325, limit=5)
     ui.caption(f"The 5 strongest of 8 LIME factors · LIME fit R² {fit:.2f}")
 
 # ----- Recommendations (notebook 4.4) -----
