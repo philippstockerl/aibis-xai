@@ -67,6 +67,11 @@ table.opts tr.cur td {background: #FDE8CC; font-weight: 600}
 .react-aria-SelectionIndicator, [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {display: none !important}
 [data-testid="stMetric"] {background: #F2F2F2; border-radius: 8px; padding: 10px 14px}
 [data-testid="stMetricValue"] {color: #F29400}
+/* A page with growing charts (show(grow=...)) fills the window: their row takes the height left over and the columns
+   pass it on to the charts. Does nothing on pages without such charts. */
+[data-testid="stMainBlockContainer"]:has([class*="st-key-grow"]) {min-height: 100vh; display: flex; flex-direction: column}
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] [class*="st-key-grow"]) {flex: 1 1 auto}
+[data-testid="stHorizontalBlock"]:has([class*="st-key-grow"]) > [data-testid="stColumn"] {display: flex; flex-direction: column}
 </style>"""
 
 # ----- Readable names for the model's columns -----
@@ -189,22 +194,39 @@ def chance(probability):
 
 
 # ----- Charts -----
-def show(chart, height=300, room=0):
+GROW_LIMIT          =   380                 # pixels a growing chart may add to its base height (see show)
+
+
+def show(chart, height=300, room=0, grow=None):
     """
     Draw an Altair chart in the dashboard's style. `room`: extra pixels kept free on the right for value labels behind
-    the longest bar, so they are not cut off in narrow columns.
+    the longest bar, so they are not cut off in narrow columns. `grow`: a key starting with "grow" lets the chart grow
+    with the window: it takes the height left over in its column (rules at the end of CSS), at least `height` and at most
+    `height` + GROW_LIMIT, so very tall windows do not get oversized bars.
     """
-    styled          =   (chart.properties(height=height, padding={"left": 5, "top": 5, "bottom": 5, "right": 5 + room})
+    fixedHeight     =   {} if grow else {"height": height}              # a growing chart takes the height of its box
+    styled          =   (chart.properties(padding={"left": 5, "top": 5, "bottom": 5, "right": 5 + room}, **fixedHeight)
                          .configure_view(stroke=None)
                          .configure_axis(labelColor=TEXT, titleColor=HEADING, gridColor=LINE, domainColor=LINE,
                                          tickColor=LINE, labelFontSize=12, titleFontSize=12, titleFontWeight="normal")
                          .configure_legend(labelColor=TEXT, titleColor=HEADING, labelFontSize=12, orient="top", title=None))
-    st.altair_chart(styled, width="stretch")
+    if grow is None:
+        st.altair_chart(styled, width="stretch")
+        return
+
+    # A fixed-height box that CSS lets grow into the free height of its column (Streamlit sizes the box's wrapper with
+    # flex-basis); the chart stretches to fill it and redraws when the window changes. A style-only st.html takes no
+    # space on the page.
+    st.html(f"<style>[data-testid='stLayoutWrapper']:has(> .st-key-{grow}) {{flex: 1 1 0 !important; height: auto "
+            f"!important; min-height: {height}px; max-height: {height + GROW_LIMIT}px}} .st-key-{grow} {{height: 100% "
+            f"!important; overflow: hidden !important}}</style>")
+    with st.container(height=height, border=False, key=grow):
+        st.altair_chart(styled, width="stretch", height="stretch")
 
 
-def limeChart(factors, height=230, limit=None):
+def limeChart(factors, height=230, limit=None, grow=None):
     """
-    LIME factors as signed bars: orange pushes towards leaving, dark grey towards staying.
+    LIME factors as signed bars: orange pushes towards leaving, dark grey towards staying. `grow`: see show().
     """
     data            =   factors.head(limit) if limit else factors.copy()
     data            =   data.assign(label=data["factor"].map(readableFactor),
@@ -221,4 +243,4 @@ def limeChart(factors, height=230, limit=None):
     right           =   base.transform_filter("datum.weight > 0").mark_text(align="left", dx=4, color=TEXT).encode(text="text:N")
     left            =   base.transform_filter("datum.weight <= 0").mark_text(align="right", dx=-4, color=TEXT).encode(text="text:N")
     zero            =   alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=TEXT, opacity=.5).encode(x="x:Q")
-    show(bars + right + left + zero, height, room=14)
+    show(bars + right + left + zero, height, room=14, grow=grow)

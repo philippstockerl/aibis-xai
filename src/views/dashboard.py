@@ -17,6 +17,8 @@ standout            =   results["standout"]
 importance          =   results["importance"]
 testLeavers         =   int(results["yTest"].sum())
 companyRate         =   keyFigures["attritionRate"]
+# The three charts grow into the height the window has left (ui.show(grow=...)), so the page fills large screens; in
+# small windows they keep their base height (265 px, 205 px), as before.
 
 # ----- Title and key figures -----
 title, *cards       =   st.columns([2.4, 1, 1, 1, 1, 1])
@@ -32,7 +34,8 @@ ui.kpiRow([
 ], cards)
 st.write("")
 
-risk, drivers, case =   st.columns([1.25, 1, 1.3], gap="large")
+WIDTHS              =   [1.25, 1, 1.3]
+risk, drivers, case =   st.columns(WIDTHS, gap="large")
 
 # ----- ① Where is the risk? (notebook 4.3) -----
 with risk:
@@ -51,10 +54,7 @@ with risk:
         color=alt.Color("who:N", scale=alt.Scale(domain=["Group", "Rest of workforce"], range=[ui.ORANGE, ui.GREY]), legend=None))
     labels              =   base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="label:N")
     average             =   alt.Chart(pd.DataFrame({"rate": [companyRate]})).mark_rule(color=ui.TEXT, strokeDash=[4, 3], opacity=.7).encode(x="rate:Q")
-    ui.show(bars + labels + average, height=265, room=36)
-    ui.html(f"<div class='callout'><div class='big'>{standout['attrition %']}%</div><div class='txt'>left among "
-            f"<b>job level 1 with overtime</b>: {int(standout['employees'])} employees, {int(standout['leavers'])} of all "
-            f"{keyFigures['leavers']} leavers</div></div>")
+    ui.show(bars + labels + average, height=265, room=36, grow="growRisk")
 
 # ----- ② What drives the model? (notebook 3.5-3.7) -----
 with drivers:
@@ -70,14 +70,8 @@ with drivers:
         tooltip         =   [alt.Tooltip("column:N", title="Column"), alt.Tooltip("drop:Q", title="ROC-AUC drop", format=".4f")],
     )
     ui.show(base.mark_bar(cornerRadiusEnd=4, color=ui.ORANGE, height={"band": .6})
-            + base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="text:N"), height=265, room=28)
-
-    auc                 =   forestTest["ROC-AUC"]
-    agreed              =   [ui.friendly(column).lower() for column in results["consistency"]["permutation importance"]
-                             if column in set(results["consistency"]["averaged LIME"])]
-    ui.caption(f"Shuffling overtime drops ROC-AUC from {auc:.2f} to {auc - importance.loc['OverTime', 'mean drop']:.2f}. "
-               f"{results['nearZero']} of {len(importance)} columns have about no effect. LIME averaged over 120 employees "
-               f"agrees on {', '.join(agreed[:-1])} and {agreed[-1]}. Stock options partly reflect marital status.")
+            + base.mark_text(align="left", dx=4, color=ui.TEXT, fontSize=11).encode(text="text:N"), height=265, room=28,
+            grow="growDrivers")
 
 # ----- ③ Why is this person flagged? (notebook 3.1-3.4) -----
 with case:
@@ -99,7 +93,21 @@ with case:
             f"{years} year{'' if years == 1 else 's'} at company</span></div>")
     ui.legend([("box", ui.ORANGE, "Pushes towards leaving"), ("box", ui.GREY_DARK, "Pushes towards staying")])
     factors, fit        =   results["explanations"][label]
-    ui.limeChart(factors, height=205, limit=5)
+    ui.limeChart(factors, height=205, limit=5, grow="growCase")
+
+# ----- Notes under the charts: their own row, so the three charts end on one line -----
+riskNote, driversNote, caseNote = st.columns(WIDTHS, gap="large")
+riskNote.markdown(f"<div class='callout'><div class='big'>{standout['attrition %']}%</div><div class='txt'>left among "
+                  f"<b>job level 1 with overtime</b>: {int(standout['employees'])} employees, {int(standout['leavers'])} "
+                  f"of all {keyFigures['leavers']} leavers</div></div>", unsafe_allow_html=True)
+auc                 =   forestTest["ROC-AUC"]
+agreed              =   [ui.friendly(column).lower() for column in results["consistency"]["permutation importance"]
+                         if column in set(results["consistency"]["averaged LIME"])]
+with driversNote:
+    ui.caption(f"Shuffling overtime drops ROC-AUC from {auc:.2f} to {auc - importance.loc['OverTime', 'mean drop']:.2f}. "
+               f"{results['nearZero']} of {len(importance)} columns have about no effect. LIME averaged over 120 employees "
+               f"agrees on {', '.join(agreed[:-1])} and {agreed[-1]}. Stock options partly reflect marital status.")
+with caseNote:
     ui.caption(f"The 5 strongest of 8 LIME factors · LIME fit R² {fit:.2f}")
 
 # ----- Recommendations (notebook 4.4) -----
