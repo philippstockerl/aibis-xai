@@ -7,12 +7,15 @@ gatherUsageStats = false
 [theme]
 base = "light"
 primaryColor = "#F29400"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F2F2"
 textColor = "#4D4D4D"
-borderColor = "#E5E5E5"
+borderColor = "#E3E3E3"
 baseRadius = "0.75rem"
 
+# light panel grey as in David's app: the university logo (grey and orange) needs a light background
 [theme.sidebar]
-backgroundColor = "#4D4D4D"
-secondaryBackgroundColor = "#666666"
-textColor = "#FFFFFF"
-borderColor = "#666666"
+backgroundColor = "#F2F2F2"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#4D4D4D"
+borderColor = "#E3E3E3"
