@@ -1,4 +1,5 @@
-"""All settings of the pipeline and the dashboard, copied 1:1 from the final notebook (sections 0, 1.0, 2.0, 3.0, 4.0).
+"""All settings of the pipeline and the dashboard, copied 1:1 from the final notebook (sections 0, 1.0, 2.0, 3.0, 4.0),
+plus the what-if settings of the dashboard (from David's and Manu's apps, not in the notebook).
 
 Change a value here, not in the other modules. If a value that affects the model changes, the notebook must change too:
 prepare.py checks the results against the notebook's numbers and stops on any difference.
@@ -93,3 +94,12 @@ RISK_GROUPS             =   {
     "Income 3,000 or less"  :   "MonthlyIncome <= 3000",
     "First year"            :   "YearsAtCompany <= 1",
 }
+
+# ----- What-if (dashboard only, from David's and Manu's apps) -----
+WHATIF_COLUMNS          =   ["OverTime", "StockOptionLevel", "MonthlyIncome", "BusinessTravel", "WorkLifeBalance",
+                             "JobSatisfaction"]   # David's six inputs for one employee
+SALARY_RAISES           =   [500, 1000, 2000]   # Manu's salary levers, per month
+SATISFACTION_TARGET     =   3           # Manu's satisfaction levers lift a score of 1-4 to at least 3
+MAX_LEVER_STEPS         =   4           # best combination: at most 4 levers, as in Manu's app
+MIN_LEVER_GAIN          =   0.005       # stop adding levers when the next one lowers the score by less than this
+OVERTIME_HOURS          =   4           # policy costs: overtime hours per week replaced per person (Manu's default)

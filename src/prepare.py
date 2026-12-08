@@ -24,11 +24,12 @@ from sklearn.metrics                import roc_auc_score
 import data
 import explain
 import model
+import whatif
 
-from settings                       import ARTIFACTS_PATH, DATA_PATH, DECISION_THRESHOLD, NEAR_ZERO_IMPORTANCE
+from settings                      import ARTIFACTS_PATH, DATA_PATH, DECISION_THRESHOLD, NEAR_ZERO_IMPORTANCE
 
 SOURCE_PATH         =   Path(__file__).resolve().parent
-PIPELINE_FILES      =   ["settings.py", "data.py", "model.py", "explain.py", "prepare.py"]   # app.py is not part of it
+PIPELINE_FILES      =   ["settings.py", "data.py", "model.py", "explain.py", "whatif.py", "prepare.py"]   # app.py is not part of it
 RESULTS_FILE        =   ARTIFACTS_PATH / "results.joblib"     # all numbers and tables
 MODEL_FILE          =   ARTIFACTS_PATH / "model.joblib"       # forest and calibrator, for the live what-if and LIME
 META_FILE           =   ARTIFACTS_PATH / "meta.json"          # when, with what, and whether the check passed
@@ -118,6 +119,12 @@ def runPipeline(runSearch=False):
     step("LIME stability and partial dependence")
     stability           =   explain.limeStability(forest, XTrain, XTest, categoryNames, chosenEmployees)
     pdpCurves           =   explain.partialDependenceCurves(forest, XTest)
+    # ----- What-if (notebook 4.2, then Manu's levers on the same warned test employees) -----
+    step("What-if: overtime and Manu's levers")
+    overtimeWhatIf      =   whatif.overtimeWhatIf(forest, XTest, testWarned, categoryNames)
+    medianIncome        =   whatif.medianIncomeByLevel(employees)
+    warnedReadable      =   whatif.readableEmployees(employees, list(XTest.index[testWarned]), forest)
+    leverEffects        =   whatif.leverEffectsOnGroup(forest, warnedReadable, categoryNames, whatif.leverCatalogue(medianIncome))
     step("Pipeline done")
 
     results             =   {
@@ -177,6 +184,10 @@ def runPipeline(runSearch=False):
         "consistency"               :   explain.methodConsistency(importance, averagedLime, explanations, list(XTrain.columns)),
         "stability"                 :   stability,
         "pdpCurves"                 :   pdpCurves,
+        # what-if
+        "overtimeWhatIf"            :   overtimeWhatIf,
+        "medianIncomeByLevel"       :   medianIncome,
+        "leverEffects"              :   leverEffects,
     }
 
     return results, {"forest": forest, "calibrator": calibrator}
@@ -281,6 +292,15 @@ def notebookNumbers(results):
         ("averaged LIME StockOptionLevel",      r["averagedLime"].loc["StockOptionLevel"],              0.066,      3),
         ("stability high risk: TotalWorkingYears", int(r["stability"]["High risk"].get("TotalWorkingYears <= 6.00", 0)), 7, None),
         ("stability borderline: DailyRate",     int(r["stability"]["Borderline"].get("DailyRate <= 469.00", 0)),       8, None),
+        # what-if (notebook 4.2; Manu's overtime lever must agree with it, his income medians with our data)
+        ("warned employees with overtime",      r["overtimeWhatIf"]["warned with overtime"],            47,         None),
+        ("below the threshold without overtime", r["overtimeWhatIf"]["below threshold without overtime"], 36,       None),
+        ("mean risk before overtime what-if",   r["overtimeWhatIf"]["mean risk before"],                0.64,       2),
+        ("mean risk after overtime what-if",    r["overtimeWhatIf"]["mean risk after"],                 0.44,       2),
+        ("lever 'Reduce overtime': affected / below threshold",
+                                                r["leverEffects"].set_index("lever").loc["Reduce overtime", ["affected", "below threshold"]].tolist(),
+                                                                                                        [47, 36],   None),
+        ("median income per job level (Manu's app)", r["medianIncomeByLevel"].tolist(),                 [2670, 5340, 9980, 16154, 19232], None),
     ]
 
     expectedRiskGroups  =   {   # employees, attrition % in the group, attrition % in the rest (notebook 4.3)
