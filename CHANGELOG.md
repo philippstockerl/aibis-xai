@@ -2,6 +2,38 @@
 
 Notable changes to this project, newest first. There are no releases yet, so entries are grouped by date.
 
+## 2026-12-08
+
+### Added
+- Final notebook `2026-12-08_Exercise-2_XAI.ipynb`: EDA, machine learning, LIME and recommendations. It is the reference for every number.
+- `src/settings.py` with every setting and path under the notebook's names.
+- `src/data.py` for the clean table, key figures, risk groups, model inputs and the split.
+- `src/whatif.py`: the notebook's overtime what-if, the one-employee what-if from David's app, and the levers and company policy from Manu's app, rebuilt on our forest.
+- `src/prepare.py`: runs the pipeline once, compares 102 numbers with the notebook and saves the results in `artifacts/` only if all match. `--search` adds the random search, `--skip-check` saves anyway for experiments.
+- Saved results in `artifacts/` (`results.joblib`, `model.joblib`, `meta.json`), so the dashboard starts at once.
+- Dashboard pages in `src/views/`: Dashboard, Threshold & costs, What-if & LIME, Model & global XAI.
+- `src/ui.py` with the shared style after David's app, readable column names and LIME conditions, and chart helpers.
+- Design reference for the first two dashboard pages in `docs/dashboard_mockup.html`.
+- Small grid in notebook 2.5 and `src/model.py` (`settingsGrid()`, `treeCurve()`, `gridSummary()`): 24 combinations of leaf size and columns per split, plus 25 to 800 trees, to justify the forest's settings next to Manu's random search. `prepare.py` runs it by default and checks 12 of its numbers; the Model & global XAI page shows it.
+- `altair`, `joblib`, `numpy` and `scipy` as direct dependencies. They were already installed with the other packages; the versions stay the same.
+
+### Changed
+- `src/model.py` and `src/explain.py` now contain the notebook's calculations 1:1: four models, threshold check, test results, uncertainty, calibration and costs; LIME, permutation importance, averaged LIME, consistency, LIME stability and partial dependence.
+- `src/app.py` only sets up the page and the sidebar: logo, links to the four pages and a warning when the saved results are out of date. The old pages Workforce, Prediction, Why and Actions are replaced.
+- Dashboard charts use Altair instead of matplotlib.
+- Light theme with a light grey sidebar in `.streamlit/config.toml`, so the university logo stays readable.
+- Rewrote the README for the new structure: saved results, the four pages, the notebook, architecture, model, what-if and module reference.
+- Project description in `pyproject.toml`.
+
+### Removed
+- `src/eda.py`. The EDA is in the notebook, the dashboard's figures come from `data.py`. The employee segments (K-means) are only in the notebook.
+- `src/experiments.py`. Its column-drop check is part of the notebook (2.15) and the Model & global XAI page.
+
+### Fixed
+- What-if & LIME: "Back to the real values" now also resets the controls in the browser. Before, the edited values came back with the next click.
+- Threshold & costs: the change against "no model" now has a sign (+1% costs more, −16% saves), and the card reads "cheapest on training".
+- Value labels at the end of bars (Dashboard charts, LIME charts) are no longer cut off in narrow columns.
+
 ## 2026-12-03
 
 ### Added
