@@ -1,7 +1,7 @@
 """Run the whole pipeline once and save the results for the dashboard in artifacts/.
 
-    python src/prepare.py               about 3 minutes
-    python src/prepare.py --search      also runs Manu's random search from notebook 2.5 (about 4 minutes more)
+    python src/prepare.py               about 7 minutes
+    python src/prepare.py --search      also runs Manu's random search from notebook 2.5 (about 10 minutes more)
 
 Before saving, the results are compared with the numbers the final notebook prints. On any difference nothing is
 saved, so the dashboard never shows other numbers than the notebook. Run this again after every change in the data
@@ -26,7 +26,8 @@ import explain
 import model
 import whatif
 
-from settings                      import ARTIFACTS_PATH, DATA_PATH, DECISION_THRESHOLD, NEAR_ZERO_IMPORTANCE
+from settings                      import (ARTIFACTS_PATH, COLUMNS_PER_SPLIT, DATA_PATH, DECISION_THRESHOLD,
+                                            NEAR_ZERO_IMPORTANCE)
 
 SOURCE_PATH         =   Path(__file__).resolve().parent
 PIPELINE_FILES      =   ["settings.py", "data.py", "model.py", "explain.py", "whatif.py", "prepare.py"]   # app.py is not part of it
@@ -62,12 +63,12 @@ def runPipeline(runSearch=False):
     step("Cross-validation of the four models")
     comparison          =   model.compareModels(XTrain, yTrain, folds, textColumns, numberColumns)
 
-    step("Small grid over the forest settings and the number of trees (about 75 s)")
+    step("Small grid over the forest settings and the number of trees (about 3 minutes)")
     settingsGrid        =   model.settingsGrid(XTrain, yTrain, folds)
     treeCurve           =   model.treeCurve(XTrain, yTrain, folds)
 
     if runSearch:
-        step("Manu's random search over 60 forest settings (about 4 minutes)")
+        step("Manu's random search over 60 forest settings (about 10 minutes)")
     search              =   model.parameterSearch(XTrain, yTrain, folds) if runSearch else None
 
     step("Training the final models")
@@ -213,7 +214,7 @@ def notebookNumbers(results):
     missed              =   r["missedByOvertime"]
     explanations        =   r["explanations"]
     grid                =   r["gridSummary"]
-    byLeaf              =   r["settingsGrid"][r["settingsGrid"]["columns per split"] == "sqrt"].set_index("employees per leaf")
+    byLeaf              =   r["settingsGrid"][r["settingsGrid"]["columns per split"] == COLUMNS_PER_SPLIT].set_index("employees per leaf")
 
     checks              =   [
         # data (notebook 1.2, 1.8, 2.2)
@@ -229,100 +230,100 @@ def notebookNumbers(results):
         # which algorithm? (notebook 2.4)
         ("CV ROC-AUC decision tree",            r["comparison"].loc["Decision tree", "ROC-AUC"],        0.681,      3),
         ("CV ROC-AUC logistic regression",      r["comparison"].loc["Logistic regression", "ROC-AUC"],  0.836,      3),
-        ("CV ROC-AUC random forest",            r["comparison"].loc["Random forest", "ROC-AUC"],        0.787,      3),
-        ("CV spread random forest",             r["comparison"].loc["Random forest", "± spread"],       0.041,      3),
-        ("CV avg precision random forest",      r["comparison"].loc["Random forest", "avg precision"],  0.516,      3),
+        ("CV ROC-AUC random forest",            r["comparison"].loc["Random forest", "ROC-AUC"],        0.795,      3),
+        ("CV spread random forest",             r["comparison"].loc["Random forest", "± spread"],       0.031,      3),
+        ("CV avg precision random forest",      r["comparison"].loc["Random forest", "avg precision"],  0.54,      3),
         # which settings? small grid (notebook 2.5)
-        ("grid: our CV ROC-AUC",                grid["ours"]["ROC-AUC"],                                0.787,      3),
-        ("grid: best CV ROC-AUC",               grid["best"]["ROC-AUC"],                                0.798,      3),
+        ("grid: our CV ROC-AUC",                grid["ours"]["ROC-AUC"],                                0.795,      3),
+        ("grid: best CV ROC-AUC",               grid["best"]["ROC-AUC"],                                0.804,      3),
         ("grid: best setting",                  [int(grid["best"]["employees per leaf"]), grid["best"]["columns per split"]],
-                                                                                                        [5, "sqrt"], None),
-        ("grid: standard error of the best",    grid["best"]["standard error"],                         0.020,      3),
-        ("grid: settings within one error",     grid["within one error"],                               21,         None),
-        ("grid: training ROC-AUC, 1 per leaf",  byLeaf.loc[1, "training ROC-AUC"],                      1.000,      3),
-        ("grid: training ROC-AUC, 5 per leaf",  byLeaf.loc[5, "training ROC-AUC"],                      0.996,      3),
-        ("grid: training ROC-AUC, 10 per leaf", byLeaf.loc[10, "training ROC-AUC"],                     0.967,      3),
-        ("grid: CV ROC-AUC, 40 per leaf",       byLeaf.loc[40, "ROC-AUC"],                              0.780,      3),
-        ("grid: avg precision, 40 per leaf",    byLeaf.loc[40, "avg precision"],                        0.500,      3),
-        ("trees: CV ROC-AUC with 100",          r["treeCurve"].loc[100, "ROC-AUC"],                     0.786,      3),
-        ("trees: CV ROC-AUC with 800",          r["treeCurve"].loc[800, "ROC-AUC"],                     0.791,      3),
+                                                                                                        [2, 'log2'], None),
+        ("grid: standard error of the best",    grid["best"]["standard error"],                         0.016,      3),
+        ("grid: settings within one error",     grid["within one error"],                               17,         None),
+        ("grid: training ROC-AUC, 1 per leaf",  byLeaf.loc[1, "training ROC-AUC"],                      0.945,      3),
+        ("grid: training ROC-AUC, 5 per leaf",  byLeaf.loc[5, "training ROC-AUC"],                      0.939,      3),
+        ("grid: training ROC-AUC, 10 per leaf", byLeaf.loc[10, "training ROC-AUC"],                     0.93,      3),
+        ("grid: CV ROC-AUC, 40 per leaf",       byLeaf.loc[40, "ROC-AUC"],                              0.793,      3),
+        ("grid: avg precision, 40 per leaf",    byLeaf.loc[40, "avg precision"],                        0.541,      3),
+        ("trees: CV ROC-AUC with 100",          r["treeCurve"].loc[100, "ROC-AUC"],                     0.795,      3),
+        ("trees: CV ROC-AUC with 800",          r["treeCurve"].loc[800, "ROC-AUC"],                     0.797,      3),
         # which threshold? (notebook 2.7)
-        ("best-F1 threshold",                   r["bestThreshold"],                                     0.47,       2),
-        ("best F1",                             r["f1ByThreshold"].max(),                               0.498,      3),
-        ("F1 at threshold 0.5",                 r["f1ByThreshold"].loc[DECISION_THRESHOLD],             0.492,      3),
-        ("unweighted best-F1 threshold",        r["unweightedThreshold"],                               0.24,       2),
-        ("unweighted best F1",                  r["unweightedF1"].max(),                                0.509,      3),
+        ("best-F1 threshold",                   r["bestThreshold"],                                     0.53,       2),
+        ("our threshold is the best-F1 threshold", bool(abs(r["bestThreshold"] - DECISION_THRESHOLD) < 1e-9),    True,       None),
+        ("best F1",                             r["f1ByThreshold"].max(),                               0.507,      3),
+        ("F1 at the standard threshold 0.5",   r["f1ByThreshold"].loc[0.5],             0.482,      3),
+        ("unweighted best-F1 threshold",        r["unweightedThreshold"],                               0.22,       2),
+        ("unweighted best F1",                  r["unweightedF1"].max(),                                0.517,      3),
         # test set (notebook 2.8)
-        ("test accuracy",                       forestTest["accuracy"],                                 0.818,      3),
-        ("test recall",                         forestTest["recall"],                                   0.610,      3),
-        ("test precision",                      forestTest["precision"],                                0.450,      3),
-        ("test F1",                             forestTest["F1"],                                       0.518,      3),
-        ("test ROC-AUC",                        forestTest["ROC-AUC"],                                  0.757,      3),
+        ("test accuracy",                       forestTest["accuracy"],                                 0.81,      3),
+        ("test recall",                         forestTest["recall"],                                   0.593,      3),
+        ("test precision",                      forestTest["precision"],                                0.432,      3),
+        ("test F1",                             forestTest["F1"],                                       0.5,      3),
+        ("test ROC-AUC",                        forestTest["ROC-AUC"],                                  0.758,      3),
         ("warnings / found / false alarms / missed",
                                                 [int(forestTest[c]) for c in ["warnings", "found", "false alarms", "missed"]],
-                                                                                                        [80, 36, 44, 23], None),
+                                                                                                        [81, 35, 46, 24], None),
         ("test ROC-AUC decision tree",          r["testTable"].loc["Decision tree", "ROC-AUC"],         0.710,      3),
         ("test ROC-AUC logistic regression",    r["testTable"].loc["Logistic regression", "ROC-AUC"],   0.793,      3),
         # uncertainty (notebook 2.9, 2.10)
         ("bootstrap ROC-AUC lower",             r["bootstrap"].loc["lower 2.5%", "ROC-AUC"],            0.68,       2),
         ("bootstrap ROC-AUC upper",             r["bootstrap"].loc["upper 97.5%", "ROC-AUC"],           0.83,       2),
-        ("bootstrap recall lower",              r["bootstrap"].loc["lower 2.5%", "recall"],             0.48,       2),
-        ("bootstrap recall upper",              r["bootstrap"].loc["upper 97.5%", "recall"],            0.74,       2),
-        ("bootstrap precision lower",           r["bootstrap"].loc["lower 2.5%", "precision"],          0.33,       2),
-        ("bootstrap precision upper",           r["bootstrap"].loc["upper 97.5%", "precision"],         0.57,       2),
-        ("six splits: mean ROC-AUC",            r["robustness"]["ROC-AUC"].mean(),                      0.782,      3),
-        ("six splits: min ROC-AUC",             r["robustness"]["ROC-AUC"].min(),                       0.745,      3),
-        ("six splits: max ROC-AUC",             r["robustness"]["ROC-AUC"].max(),                       0.808,      3),
-        ("six splits: false alarms",            r["robustness"]["false alarms"].tolist(),               [43, 56, 53, 54, 48, 52], None),
+        ("bootstrap recall lower",              r["bootstrap"].loc["lower 2.5%", "recall"],             0.47,       2),
+        ("bootstrap recall upper",              r["bootstrap"].loc["upper 97.5%", "recall"],            0.72,       2),
+        ("bootstrap precision lower",           r["bootstrap"].loc["lower 2.5%", "precision"],          0.32,       2),
+        ("bootstrap precision upper",           r["bootstrap"].loc["upper 97.5%", "precision"],         0.55,       2),
+        ("six splits: mean ROC-AUC",            r["robustness"]["ROC-AUC"].mean(),                      0.786,      3),
+        ("six splits: min ROC-AUC",             r["robustness"]["ROC-AUC"].min(),                       0.74,      3),
+        ("six splits: max ROC-AUC",             r["robustness"]["ROC-AUC"].max(),                       0.82,      3),
+        ("six splits: false alarms",            r["robustness"]["false alarms"].tolist(),               [38, 57, 48, 50, 45, 48], None),
         # calibration (notebook 2.11)
-        ("mean raw test score",                 r["testRisk"].mean(),                                   0.373,      3),
+        ("mean raw test score",                 r["testRisk"].mean(),                                   0.413,      3),
         ("mean calibrated test score",          r["calibratedTestRisk"].mean(),                         0.162,      3),
-        ("score 0.5 as a probability",          r["thresholdAsProbability"],                            0.225,      3),
-        ("unweighted 0.24 as a probability",    r["unweightedAsProbability"],                           0.262,      3),
-        ("Brier raw",                           r["brier"]["raw"],                                      0.163,      3),
-        ("Brier calibrated",                    r["brier"]["calibrated"],                               0.117,      3),
+        ("our threshold as a probability",          r["thresholdAsProbability"],                            0.237,      3),
+        ("unweighted best-F1 line as a probability", r["unweightedAsProbability"],                           0.247,      3),
+        ("Brier raw",                           r["brier"]["raw"],                                      0.18,      3),
+        ("Brier calibrated",                    r["brier"]["calibrated"],                               0.115,      3),
         ("Brier base rate",                     r["brier"]["base rate"],                                0.135,      3),
         # misses, seen data, column drop (notebook 2.12, 2.13, 2.15)
-        ("overtime leavers found / all",        [int(missed.loc["Yes", "found"]), int(missed.loc["Yes", "leavers"])], [28, 34], None),
-        ("other leavers found / all",           [int(missed.loc["No", "found"]), int(missed.loc["No", "leavers"])],   [8, 25],  None),
-        ("training ROC-AUC (seen data)",        r["rocAucStages"]["training (seen data)"],              0.967,      3),
-        ("CV ROC-AUC without StockOptionLevel", r["dropCheck"].loc["without StockOptionLevel", "ROC-AUC"], 0.771,   3),
-        ("CV ROC-AUC without OverTime",         r["dropCheck"].loc["without OverTime", "ROC-AUC"],      0.763,      3),
+        ("overtime leavers found / all",        [int(missed.loc["Yes", "found"]), int(missed.loc["Yes", "leavers"])], [29, 34], None),
+        ("other leavers found / all",           [int(missed.loc["No", "found"]), int(missed.loc["No", "leavers"])],   [6, 25],  None),
+        ("training ROC-AUC (seen data)",        r["rocAucStages"]["training (seen data)"],              0.899,      3),
+        ("CV ROC-AUC without StockOptionLevel", r["dropCheck"].loc["without StockOptionLevel", "ROC-AUC"], 0.782,   3),
+        ("CV ROC-AUC without OverTime",         r["dropCheck"].loc["without OverTime", "ROC-AUC"],      0.771,      3),
         # threshold as a business decision (notebook 2.16)
-        ("cheapest threshold on training",      r["cheapestThreshold"],                                 0.33,       2),
-        ("talks per option",                    options["talks"].tolist(),                              [0, 80, 95, 186], None),
-        ("total cost per option",               options["total cost"].tolist(),                         [1475000, 1245000, 1230000, 1223000], None),
+        ("cheapest threshold on training",      r["cheapestThreshold"],                                 0.31,       2),
+        ("talks per option",                    options["talks"].tolist(),                              [0, 94, 81, 270], None),
+        ("total cost per option",               options["total cost"].tolist(),                         [1475000, 1214500, 1253000, 1227500], None),
         # local explanations (notebook 3.1, 3.4)
-        ("rows of the three employees",         [int(row) for row in r["chosenEmployees"].values()],    [688, 16, 1111], None),
-        ("LIME fit high risk",                  explanations["High risk"][1],                           0.64,       2),
-        ("LIME fit borderline",                 explanations["Borderline"][1],                          0.42,       2),
-        ("LIME fit low risk",                   explanations["Low risk"][1],                            0.44,       2),
-        ("LIME top weight high risk",           explanations["High risk"][0]["weight"].iloc[0],         0.145,      3),
-        ("LIME top weight borderline",          explanations["Borderline"][0]["weight"].iloc[0],        0.150,      3),
-        ("LIME top weight low risk",            explanations["Low risk"][0]["weight"].iloc[0],          -0.145,     3),
+        ("rows of the three employees",         [int(row) for row in r["chosenEmployees"].values()],    [688, 525, 1288], None),
+        ("LIME fit high risk",                  explanations["High risk"][1],                           0.77,       2),
+        ("LIME fit borderline",                 explanations["Borderline"][1],                          0.69,       2),
+        ("LIME fit low risk",                   explanations["Low risk"][1],                            0.59,       2),
+        ("LIME top weight high risk",           explanations["High risk"][0]["weight"].iloc[0],         0.156,      3),
+        ("LIME top weight borderline",          explanations["Borderline"][0]["weight"].iloc[0],        -0.157,      3),
+        ("LIME top weight low risk",            explanations["Low risk"][0]["weight"].iloc[0],          -0.157,     3),
         ("LIME factors high risk",              explanations["High risk"][0]["factor"].tolist(),
-                                                ["OverTime=Yes", "StockOptionLevel <= 0.00", "MonthlyIncome <= 2944.00", "YearsAtCompany <= 3.00",
-                                                 "TotalWorkingYears <= 6.00", "YearsWithCurrManager <= 2.00", "JobLevel <= 1.00", "Department=Sales"], None),
+                                                ['OverTime=Yes', 'StockOptionLevel <= 0.00', 'MonthlyIncome <= 2944.00', 'JobLevel <= 1.00', 'YearsAtCompany <= 3.00', 'Department=Sales', 'TotalWorkingYears <= 6.00', 'YearsWithCurrManager <= 2.00'], None),
         # global explanations (notebook 3.5-3.8)
         ("importance top 5",                    list(r["importance"].index[:5]),
-                                                ["OverTime", "StockOptionLevel", "MonthlyIncome", "JobSatisfaction", "JobLevel"], None),
-        ("importance OverTime",                 r["importance"].loc["OverTime", "mean drop"],           0.0870,     4),
-        ("importance StockOptionLevel",         r["importance"].loc["StockOptionLevel", "mean drop"],   0.0222,     4),
-        ("columns with about zero importance",  r["nearZero"],                                          17,         None),
+                                                ['OverTime', 'StockOptionLevel', 'JobLevel', 'MonthlyIncome', 'JobSatisfaction'], None),
+        ("importance OverTime",                 r["importance"].loc["OverTime", "mean drop"],           0.0952,     4),
+        ("importance StockOptionLevel",         r["importance"].loc["StockOptionLevel", "mean drop"],   0.0156,     4),
+        ("columns with about zero importance",  r["nearZero"],                                          14,         None),
         ("averaged LIME top 5",                 list(r["averagedLime"].index[:5]),
-                                                ["OverTime", "StockOptionLevel", "Department", "MonthlyIncome", "YearsAtCompany"], None),
-        ("averaged LIME OverTime",              r["averagedLime"].loc["OverTime"],                      0.147,      3),
-        ("averaged LIME StockOptionLevel",      r["averagedLime"].loc["StockOptionLevel"],              0.066,      3),
-        ("stability high risk: TotalWorkingYears", int(r["stability"]["High risk"].get("TotalWorkingYears <= 6.00", 0)), 7, None),
-        ("stability borderline: DailyRate",     int(r["stability"]["Borderline"].get("DailyRate <= 469.00", 0)),       8, None),
+                                                ['OverTime', 'StockOptionLevel', 'Department', 'JobLevel', 'MonthlyIncome'], None),
+        ("averaged LIME OverTime",              r["averagedLime"].loc["OverTime"],                      0.157,      3),
+        ("averaged LIME StockOptionLevel",      r["averagedLime"].loc["StockOptionLevel"],              0.049,      3),
+        ("stability high risk: JobLevel",       int(r["stability"]["High risk"].get("JobLevel <= 1.00", 0)),           8, None),
+        ("stability borderline: NumCompaniesWorked", int(r["stability"]["Borderline"].get("NumCompaniesWorked > 4.00", 0)), 0, None),
         # what-if (notebook 4.2; Manu's overtime lever must agree with it, his income medians with our data)
-        ("warned employees with overtime",      r["overtimeWhatIf"]["warned with overtime"],            47,         None),
-        ("below the threshold without overtime", r["overtimeWhatIf"]["below threshold without overtime"], 36,       None),
+        ("warned employees with overtime",      r["overtimeWhatIf"]["warned with overtime"],            52,         None),
+        ("below the threshold without overtime", r["overtimeWhatIf"]["below threshold without overtime"], 41,       None),
         ("mean risk before overtime what-if",   r["overtimeWhatIf"]["mean risk before"],                0.64,       2),
-        ("mean risk after overtime what-if",    r["overtimeWhatIf"]["mean risk after"],                 0.44,       2),
+        ("mean risk after overtime what-if",    r["overtimeWhatIf"]["mean risk after"],                 0.45,       2),
         ("lever 'Reduce overtime': affected / below threshold",
                                                 r["leverEffects"].set_index("lever").loc["Reduce overtime", ["affected", "below threshold"]].tolist(),
-                                                                                                        [47, 36],   None),
+                                                                                                        [52, 41],   None),
         ("median income per job level (Manu's app)", r["medianIncomeByLevel"].tolist(),                 [2670, 5340, 9980, 16154, 19232], None),
     ]
 
@@ -420,7 +421,7 @@ def outOfDateReasons(meta):
 def main():
     parser          =   argparse.ArgumentParser(description="Run the pipeline once and save the results for the dashboard.")
     parser.add_argument("--search", action="store_true",
-                        help="also run Manu's random search from notebook 2.5 (about 4 minutes)")
+                        help="also run Manu's random search from notebook 2.5 (about 10 minutes)")
     parser.add_argument("--skip-check", action="store_true",
                         help="save even if numbers differ from the notebook (experiments only; the dashboard then warns)")
     arguments       =   parser.parse_args()

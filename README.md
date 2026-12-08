@@ -32,12 +32,14 @@ uv run streamlit run src/app.py
 
 Opens the dashboard in the browser, usually at http://localhost:8501. Press `Ctrl+C` in the terminal to stop it. The dashboard only reads the saved results in `artifacts/`, so it starts at once.
 
-| Page | Shows |
-|---|---|
-| Dashboard | one slide for the management board: key figures, risk groups, what drives the model, LIME for three employees and four recommendations |
-| Threshold & costs | where HR draws the warning line: presets (default, best F1, cheapest, HR capacity), a slider, cost assumptions, the score distribution, the cost curve and a table of options |
-| What-if & LIME | one employee with six editable inputs, a live LIME explanation and the levers that would lower the risk; the levers for all warned employees; a package of measures for the whole company with its costs |
-| Model & global XAI | the checks behind the numbers: model choice, test results, uncertainty, calibration, permutation importance, averaged LIME, LIME stability and partial dependence |
+The sidebar splits the pages into two groups.
+
+| Group | Page | Shows |
+|---|---|---|
+| For management | Overview | one page in plain words: key figures, who leaves, what drives the warnings (marked "can act", "partly" or "cannot"), LIME for three employees, the levers that remove the most warnings and four recommendations. Every chart has a "How to read" line |
+| For management | Check an employee | one employee with six editable inputs, a live LIME explanation and the levers that would lower the risk; the levers for all warned employees; a package of measures for the whole company with its costs |
+| Method details | Threshold & costs | where HR draws the warning line: presets (ours = best F1, standard 0.5, cheapest, HR capacity), a slider, cost assumptions, the score distribution, the cost curve and a table of options |
+| Method details | Model & global XAI | the checks behind the numbers: model choice, test results, uncertainty, calibration, permutation importance, averaged LIME, LIME stability and partial dependence |
 
 ### Saved results
 
@@ -45,11 +47,11 @@ Opens the dashboard in the browser, usually at http://localhost:8501. Press `Ctr
 uv run src/prepare.py
 ```
 
-Runs the whole pipeline once (about 3 minutes) and saves the results for the dashboard in `artifacts/`. Before saving, it compares 102 numbers with the ones the notebook prints. If any number differs, it saves nothing and stops with an error, so the dashboard never shows other numbers than the notebook.
+Runs the whole pipeline once (about 7 minutes) and saves the results for the dashboard in `artifacts/`. Before saving, it compares 102 numbers with the ones the notebook prints. If any number differs, it saves nothing and stops with an error, so the dashboard never shows other numbers than the notebook.
 
 | Option | Effect |
 |---|---|
-| `--search` | also runs Manu's random search over 60 forest settings from notebook 2.5 (about 4 minutes more) |
+| `--search` | also runs Manu's random search over 60 forest settings from notebook 2.5 (about 10 minutes more) |
 | `--skip-check` | saves even if numbers differ from the notebook; for experiments only, the dashboard then shows a warning |
 
 Run it again after changing the data or one of `settings.py`, `data.py`, `model.py`, `explain.py`, `whatif.py` and `prepare.py`. The dashboard's sidebar warns when the saved results no longer match the code or the data. Changes to `app.py`, `ui.py` or `views/` only need a restart of the dashboard.
@@ -69,7 +71,7 @@ uv run --with jupyter jupyter lab
 ```mermaid
 flowchart LR
     csv[("data/attrition_dataset.csv")] --> prepare
-    subgraph prepare ["prepare.py: once, about 3 minutes"]
+    subgraph prepare ["prepare.py: once, about 7 minutes"]
         direction TB
         data["data.py<br/>clean table, inputs, split"] --> model["model.py<br/>models, threshold, calibration, costs"]
         model --> explain["explain.py<br/>LIME, importance, partial dependence"]
@@ -104,7 +106,7 @@ Design rules:
 
 - 27 inputs. `Attrition`, `Left` and `EmployeeNumber` are never inputs.
 - `Age`, `Gender` and `MaritalStatus` are left out as sensitive attributes. Other columns can still stand in for them: all single employees have stock option level 0, so stock options largely reveal marital status, and job level and working years reflect age.
-- Text columns are coded as numbers in alphabetical order. The category names are kept, so LIME shows readable values such as `Overtime: Yes`.
+- Text columns are stored as number codes, and the forest's pipeline one-hot codes the five text columns (`BusinessTravel`, `Department`, `EducationField`, `JobRole`, `OverTime`) before training, so no category order is invented and the forest sees 45 columns. The pipeline learns the coding from the training folds only. LIME, the what-if and the importance still work on the 27 readable columns, so LIME shows values such as `Overtime: Yes`.
 - 75% of the employees train the models and 25% test them (368 employees, 59 of them leavers), with the same share of leavers in both parts.
 
 ### Models
@@ -114,30 +116,29 @@ Design rules:
 | Always stays | baseline, predicts that nobody leaves | 0.500 |
 | Decision tree | depth 4, at least 20 employees per leaf | 0.681 ± 0.061 |
 | Logistic regression | one-hot text columns, scaled numbers | 0.836 ± 0.040 |
-| **Random forest** (main model) | 300 trees, at least 10 employees per leaf, 5 of 27 columns per split | 0.787 ± 0.041 |
+| **Random forest** (main model) | one-hot text columns; 243 trees, depth up to 6, at least 18 employees per leaf and 27 per split, 5 of 45 columns per split, 90% of employees per tree | 0.795 ± 0.031 |
 
-All models use balanced class weights, because only 16.1% of employees left. We keep the forest although logistic regression ranks about as well: it finds combinations such as overtime × job level by itself, needs no scaling or one-hot coding (so LIME keeps readable categories), and gives better precision and F1 at our threshold.
+All models use balanced class weights, because only 16.1% of employees left. We keep the forest although logistic regression ranks about as well: it finds combinations such as overtime × job level by itself, needs no scaling, LIME still explains it on readable categories, and it gives better precision and F1 at our threshold.
 
 ### Why these settings?
 
-Notebook 2.5 checks the forest's settings in two ways, both with CV ROC-AUC on the training folds:
+Notebook 2.5 chooses and checks the forest's settings, always with CV ROC-AUC on the 5 training folds:
 
-- **Small grid:** every combination of 6 leaf sizes (1 to 40 employees) and 4 values for the columns per split (24 forests with 300 trees), then 25 to 800 trees with our other settings. It also records the ROC-AUC on the training folds themselves, which shows how much a forest memorises.
-- **Manu's random search:** 60 random combinations of 7 settings, including depth, class weights and sample share. It takes about 4 minutes, so `prepare.py` runs it only with `--search`.
+- **Manu's random search (chooses the settings):** 60 random combinations of 6 settings (trees, depth, employees per leaf and per split, columns per split, share of employees per tree). Class weights stay balanced. The settings in `settings.py` follow the *one-standard-error rule*: of all draws that score within one standard error of the best, the simplest (most employees per leaf, then the shallowest and the fewest trees). It takes about 10 minutes, so `prepare.py` runs it only with `--search`.
+- **Small grid (shows what each setting does):** 7 leaf sizes (1 to 40 employees) × 4 values for the columns per split (28 forests), then 25 to 800 trees with our other settings. It also records the ROC-AUC on the training folds themselves, which shows how much a forest memorises.
 
-| Setting | Ours | What the grid shows |
+| Setting | Ours | What the search and the grid show |
 |---|---|---|
-| Employees per leaf | 10 | 21 of 24 settings score within one standard error (0.020) of the best (5 per leaf: 0.798; ours: 0.787). Below 10 the forest fits its training folds almost perfectly (training ROC-AUC 0.996 to 1.000), so it memorises single employees; 10 is the smallest leaf size where that stops (0.967). At 40 the unseen score starts to fall (0.780). |
-| Columns per split | 5 of 27 (sqrt) | 4 or 5 columns are at or near the top; 13 of 27 is the lowest at every leaf size. |
-| Trees | 300 | No gain after about 100 trees (0.786; 0.791 with 800). 300 keeps the averaged scores steady for LIME. |
-
-The random search gains only 0.014 CV ROC-AUC, less than the spread between folds. Neither check finds a clearly better setting, so the fixed settings stay.
+| All settings | simplest draw within one standard error | The best draw (0.811) has only 3 employees per leaf and fits its training folds almost perfectly (training ROC-AUC 0.999). 33 of 60 draws lie within one standard error (0.018) of it; the simplest of them is ours (0.795, training ROC-AUC 0.90). It ranks as well within the noise but memorises much less. |
+| Employees per leaf | 18 | With depth 6 the unseen score moves only from 0.801–0.804 (1 to 5 per leaf) to 0.793 (40 per leaf), while the training score falls from 0.945 to 0.860. 17 of 28 grid settings lie within one standard error (0.016) of the best. |
+| Columns per split | 5 of 45 (log2) | log2 is the best column at every leaf size; 22 of 45 is the lowest. |
+| Trees | 243 | No gain after about 100 trees (0.795; 0.797 with 800). |
 
 ### Threshold and calibration
 
-- A warning means a risk score above 0.5. The best F1 on out-of-fold training scores is at 0.47, so 0.5 stays.
-- The risk score is not a probability, because the class weights push it up. Platt scaling translates it: a score of 0.5 means about a 22.5% real chance of leaving.
-- Where to draw the line is a business decision. With the assumed costs (500 per talk, 25,000 per leaver, 30% of warned leavers stay after a talk) the cheapest line is 0.33, which needs 186 talks instead of 80. The costs are placeholders to be confirmed with HR and finance; the Threshold & costs page lets HR change them.
+- A warning means a risk score above 0.53: the best F1 on out-of-fold training scores (0.507 vs 0.482 at the standard 0.5). The rule is fixed on training data, so it does not depend on the test set or on cost assumptions.
+- The risk score is not a probability, because the class weights push it up. Platt scaling translates it: a score of 0.53 means about a 24% real chance of leaving.
+- Where to draw the line is a business decision. With the assumed costs (500 per talk, 25,000 per leaver, 30% of warned leavers stay after a talk) a missed leaver costs 50 talks, so lower lines are always cheaper: the cheapest line on training is 0.31, which needs 270 talks instead of 81. On the test set the standard 0.5 happens to be cheaper than 0.53 (1.21 vs 1.25 million); with 59 test leavers that is noise, so the rule stays. The costs are placeholders to be confirmed with HR and finance; the Threshold & costs page lets HR change them.
 
 ### Test results
 
@@ -145,23 +146,23 @@ The random search gains only 0.014 CV ROC-AUC, less than the spread between fold
 |---|---|---|---|---|---|
 | Always stays | 0.840 | 0 | 0 | 0 | 0.500 |
 | Decision tree | 0.707 | 0.627 | 0.301 | 0.407 | 0.710 |
-| Logistic regression | 0.774 | 0.644 | 0.380 | 0.478 | 0.793 |
-| **Random forest** | 0.818 | 0.610 | 0.450 | 0.518 | 0.757 |
+| Logistic regression | 0.780 | 0.610 | 0.383 | 0.471 | 0.793 |
+| **Random forest** | 0.810 | 0.593 | 0.432 | 0.500 | 0.758 |
 
-The forest finds 36 of the 59 leavers with 80 warnings. Accuracy alone is misleading: always predicting "stays" is 84% accurate and finds nobody. The test set is small: the middle 95% of 2,000 bootstrap redraws gives a ROC-AUC of 0.68 to 0.83, and six other splits give 0.745 to 0.808. The forest finds most leavers with overtime (28 of 34) but few without (8 of 25).
+The forest finds 35 of the 59 leavers with 81 warnings. Accuracy alone is misleading: always predicting "stays" is 84% accurate and finds nobody. The test set is small: the middle 95% of 2,000 bootstrap redraws gives a ROC-AUC of 0.68 to 0.83, and six other splits give 0.740 to 0.820. The forest finds most leavers with overtime (29 of 34) but few without (6 of 25).
 
 ### Explanations
 
-- **Single employees (LIME):** the three test employees with the highest risk score (0.95), the score closest to 0.5 and the lowest score (0.08). Each explanation lists the eight strongest factors and the fit (R²) of LIME's simple model.
-- **Whole model (permutation importance):** how much ROC-AUC drops when one column is shuffled, 30 times per column. Overtime matters most (0.76 → 0.67), about four times the next column, followed by stock options, income, job satisfaction and job level. 17 of 27 columns have about no effect.
-- **Averaged LIME:** the mean size of the LIME weights over 120 test employees agrees on the leaders: overtime, stock options and income.
+- **Single employees (LIME):** the three test employees with the highest risk score (0.87), the score closest to the threshold (0.53, a leaver just below the line) and the lowest score (0.16). Each explanation lists the eight strongest factors and the fit (R²) of LIME's simple model.
+- **Whole model (permutation importance):** how much ROC-AUC drops when one column is shuffled, 30 times per column. Overtime matters most (0.76 → 0.66), about six times the next column, followed by stock options, job level, income and job satisfaction. 14 of 27 columns have a mean drop of 0.000 or less.
+- **Averaged LIME:** the mean size of the LIME weights over 120 test employees agrees on the leaders (overtime, stock options, job level, income) but ranks department third, which adds nothing to the ranking of real leavers in permutation importance: LIME shows what moves the score, permutation importance what helps to tell leavers from stayers.
 - **Checks:** the leading factors of each example employee reach LIME's top 5 in all 10 runs with different seeds; partial dependence shows in which direction the number columns act.
 
 ### What-if
 
 The what-if parts show how the model reacts, not that a measure works in reality.
 
-- **Overtime (notebook 4.2):** of the 47 warned test employees with overtime, 36 fall to or below the threshold without it.
+- **Overtime (notebook 4.2):** of the 52 warned test employees with overtime, 41 fall to or below the threshold without it.
 - **One employee (David's app):** change overtime, stock options, income, business travel, work-life balance and job satisfaction. Unusual combinations get a warning, and training employees are marked, because the model knows their outcome.
 - **Levers (Manu's app):** ten changes the company can make, such as reducing overtime, a raise, stock options or a promotion; each on its own and as the best combination of at most four.
 - **Company policy (Manu's app):** a package of measures for all test employees, with the change in warnings and real chance of leaving, the risk levels, the departments and a cost estimate.

@@ -19,7 +19,6 @@ actual              =   results["yTest"].to_numpy()
 testRisk            =   results["testRisk"]
 testSize            =   len(actual)
 testLeavers         =   int(actual.sum())
-bestF1              =   float(results["bestThreshold"])
 
 for key, value in {"threshold": DECISION_THRESHOLD, "capacity": 100, "costTalk": COST_PER_TALK,
                    "costLeaver": COST_PER_LEAVER, "keptPercent": round(SHARE_KEPT_AFTER_TALK * 100)}.items():
@@ -64,9 +63,9 @@ cheapest            =   cheapestLine(costs)
 # ----- Controls -----
 with controls:
     presets             =   {
-        "Our default"   :   (DECISION_THRESHOLD, "Presentation and notebook default."),
-        "Best F1"       :   (bestF1, "Best balance of found leavers and right warnings on the training folds "
-                                     "(a false alarm and a missed leaver count the same)."),
+        "Ours (best F1)":   (DECISION_THRESHOLD, "Our line in the presentation and notebook: the best balance of found leavers "
+                                                 "and right warnings on the training folds (a false alarm and a missed leaver count the same)."),
+        "Standard"      :   (0.5, "The usual cut-off for a risk score, for comparison."),
         "Cheapest"      :   (cheapest, "Lowest total cost on the training folds under the cost assumptions below."),
         "Fit capacity"  :   (capacityLine(st.session_state.capacity), "Lowest line that keeps the talks within HR's capacity."),
     }
@@ -167,11 +166,11 @@ with outputs:
         noneRule        =   (none.mark_rule(color=ui.GREY, strokeDash=[2, 3], strokeWidth=1.8).encode(y="cost:Q")
                              + none.mark_text(align="right", dy=-6, x="width", color=ui.HEADING, fontSize=11).encode(y="cost:Q", text="text:N"))
         policies        =   pd.DataFrame([{"line": value, "cost": totalCost(actual, testRisk, value, **costs), "name": name}
-                                          for name, value in [("default", DECISION_THRESHOLD), ("best F1", bestF1), ("cheapest", cheapest)]])
+                                          for name, value in [("standard", 0.5), ("ours", DECISION_THRESHOLD), ("cheapest", cheapest)]])
         points          =   alt.Chart(policies)
         policyMarks     =   points.mark_point(filled=True, fill="white", stroke=ui.TEXT, strokeWidth=2, size=70).encode(
                                 x="line:Q", y="cost:Q", tooltip=[alt.Tooltip("name:N", title="Policy"), alt.Tooltip("line:Q", format=".2f")])
-        for name, offsets in {"default": dict(align="left", dx=8, dy=14), "best F1": dict(align="right", dx=-8, dy=-10),
+        for name, offsets in {"standard": dict(align="right", dx=-8, dy=-10), "ours": dict(align="left", dx=8, dy=14),
                               "cheapest": dict(align="center", dy=18)}.items():   # own offset per label, so they do not overlap
             policyMarks    +=   points.transform_filter(alt.datum.name == name).mark_text(color=ui.TEXT, fontSize=11, **offsets).encode(
                                     x="line:Q", y="cost:Q", text="name:N")
@@ -182,7 +181,7 @@ with outputs:
                    "money but a lot in talks.")
 
     # ----- The options side by side (notebook 2.16) -----
-    options         =   [("No model (nobody warned)", None), ("Our default", DECISION_THRESHOLD), ("Best F1 (training)", bestF1),
+    options         =   [("No model (nobody warned)", None), ("Standard", 0.5), ("Ours = best F1 (training)", DECISION_THRESHOLD),
                          ("Cheapest (training)", cheapest), ("Your line", line)]
     header          =   ("<tr><th>Option</th><th>Line</th><th>Talks</th><th>Leavers found</th><th>Missed</th>"
                          "<th>Warnings right</th><th>Total cost</th><th>vs no model</th></tr>")

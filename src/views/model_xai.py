@@ -14,8 +14,9 @@ import ui
 
 from settings                       import (AVERAGED_LIME_EMPLOYEES, BOOTSTRAP_RESAMPLES, COLUMNS_PER_SPLIT,
                                             DECISION_THRESHOLD, GRID_COLUMNS_PER_SPLIT, GRID_LEAF_SIZES,
-                                            IMPORTANCE_REPEATS, LIME_FACTORS, LIME_SAMPLES, MIN_EMPLOYEES_PER_LEAF,
-                                            NUMBER_OF_TREES, SEARCH_DRAWS, STABILITY_SEEDS, TOP_FACTORS)
+                                            IMPORTANCE_REPEATS, LIME_FACTORS, LIME_SAMPLES, MAX_DEPTH,
+                                            MIN_EMPLOYEES_PER_LEAF, MIN_EMPLOYEES_PER_SPLIT, NUMBER_OF_TREES,
+                                            SAMPLE_PER_TREE, SEARCH_DRAWS, STABILITY_SEEDS, TOP_FACTORS)
 
 results, models, meta   =   ui.loadOrStop()
 comparison          =   results["comparison"]
@@ -85,26 +86,31 @@ with choice:
                        f"The forest clearly beats the single tree ({forest:.2f} vs {comparison.loc['Decision tree', 'ROC-AUC']:.2f}). "
                        f"Logistic regression ranks about as well or slightly better ({logistic:.2f}); the gap is about one spread. "
                        "We keep the forest because it finds combinations such as overtime × job level by itself, needs no "
-                       "scaling or one-hot coding (so LIME keeps readable categories), and gives better precision and F1 at "
+                       "scaling (one-hot happens inside its pipeline, so LIME keeps readable categories), and gives better precision and F1 at "
                        f"our line ({forestTest['precision']:.2f} and {forestTest['F1']:.2f} vs "
                        f"{testTable.loc['Logistic regression', 'precision']:.2f} and {testTable.loc['Logistic regression', 'F1']:.2f}). "
                        "Honest summary: the signal is mostly simple, so the algorithm is not where the accuracy comes from."))
         st.write("")
-        ui.html(ui.rec("Settings (fixed, notebook 2.0)",
-                       f"{NUMBER_OF_TREES} trees · at least {MIN_EMPLOYEES_PER_LEAF} employees per leaf · "
-                       f"{int(np.sqrt(columnCount))} of {columnCount} columns per split · balanced class weights (a leaver "
-                       f"counts about 5× a stayer) · warning above {line:.2f} · seed 42. Age, gender and marital status are "
-                       "never inputs."))
+        ui.html(ui.rec("Settings (chosen by the random search, notebook 2.0 and 2.5)",
+                       f"{NUMBER_OF_TREES} trees · depth up to {MAX_DEPTH} · at least {MIN_EMPLOYEES_PER_LEAF} employees per "
+                       f"leaf and {MIN_EMPLOYEES_PER_SPLIT} per split · {COLUMNS_PER_SPLIT} of the one-hot columns per split · "
+                       f"{SAMPLE_PER_TREE:.0%} of the employees per tree · balanced class weights (fixed: a leaver counts about "
+                       f"5× a stayer) · warning above {line:.2f} · seed 42. Text columns are one-hot coded inside the forest's "
+                       "pipeline. Age, gender and marital status are never inputs."))
         st.write("")
-        searchText          =   (f"Manu's random search over {SEARCH_DRAWS} combinations of 7 settings (also depth, class weights "
-                                 "and sample share) gains only about 0.014 CV ROC-AUC, less than the spread between folds (about "
-                                 f"{comparison.loc['Random forest', spreadColumn]:.2f}): noise. Nothing in a wider space is clearly better.")
+        searchText          =   (f"Manu's random search tried {SEARCH_DRAWS} combinations of 6 settings (trees, depth, leaf and "
+                                 "split size, columns per split, sample share), scored by 5-fold CV ROC-AUC on the training data "
+                                 "only. Many draws lie within one standard error of the best, so the exact values matter little. Of "
+                                 "these we take the simplest (one-standard-error rule: most employees per leaf, then the "
+                                 "shallowest and the fewest trees): it scores as well within the noise but memorises less.")
         if results["search"] is None:
-            searchText          +=  " (Saved results without the search; run <code>python src/prepare.py --search</code> to repeat it, about 4 minutes.)"
+            searchText          +=  " (Saved results without the search; run <code>python src/prepare.py --search</code> to repeat it, about 10 minutes.)"
         else:
             search              =   results["search"]
-            searchText          +=  f" This run: best {search['bestScore']:.3f} ± {search['bestSpread']:.3f}, settings {search['bestSettings']}."
-        ui.html(ui.rec("Wider check: Manu's random search (notebook 2.5)", searchText))
+            searchText          +=  (f" This run: best {search['bestScore']:.3f} ± {search['bestSpread']:.3f}; "
+                                     f"{search['withinOneError']} of {SEARCH_DRAWS} draws within one standard error "
+                                     f"({search['standardError']:.3f}); ours {search['chosenScore']:.3f}.")
+        ui.html(ui.rec("How the settings were chosen: Manu's random search (notebook 2.5)", searchText))
 
     # ----- Which settings? The small grid (notebook 2.5) -----
     grid                =   results["settingsGrid"]
@@ -169,18 +175,11 @@ with choice:
             x=alt.X("x:O", sort=order))
         ui.show(band + line_.mark_line(color=ui.ORANGE, strokeWidth=2) + line_.mark_circle(color=ui.ORANGE, size=60, opacity=1)
                 + rule, height=250)
-    leaf                =   byLeaf.set_index("employees per leaf")
-    small               =   leaf.loc[[size for size in GRID_LEAF_SIZES if size < MIN_EMPLOYEES_PER_LEAF], "training ROC-AUC"]
-    ui.note(f"**Plateau:** {summary['within one error']} of {len(grid)} settings lie within one standard error "
-            f"({best['standard error']:.3f}) of the best ({best['employees per leaf']} per leaf, {best['columns per split']}: "
-            f"{best['ROC-AUC']:.3f}); ours scores {ours['ROC-AUC']:.3f}. The settings are not where the accuracy comes from. "
-            f"**Employees per leaf:** below {MIN_EMPLOYEES_PER_LEAF} the forest fits its training folds almost perfectly "
-            f"(training ROC-AUC {small.min():.3f}–{small.max():.3f}): it memorises single employees. {MIN_EMPLOYEES_PER_LEAF} is "
-            f"the smallest leaf size where that stops ({leaf.loc[MIN_EMPLOYEES_PER_LEAF, 'training ROC-AUC']:.3f}) while the unseen "
-            f"score stays on the plateau; at {GRID_LEAF_SIZES[-1]} the unseen score and average precision start to fall "
-            f"({leaf.loc[GRID_LEAF_SIZES[-1], 'ROC-AUC']:.3f}, {leaf.loc[GRID_LEAF_SIZES[-1], 'avg precision']:.3f}). "
-            f"**Columns per split:** 13 of 27 (0.5) is the lowest at every leaf size. **Trees:** no gain after about 100 "
-            f"({trees.loc[100, 'ROC-AUC']:.3f}, {trees.loc[800, 'ROC-AUC']:.3f} with 800).")
+    ui.note(f"**Plateau:** around the searched forest, {summary['within one error']} of {len(grid)} grid settings lie within "
+            f"one standard error ({best['standard error']:.3f}) of the best ({best['employees per leaf']} per leaf, "
+            f"{best['columns per split']}: {best['ROC-AUC']:.3f}); ours scores {ours['ROC-AUC']:.3f}. The settings are not "
+            f"where the accuracy comes from. **Trees:** {trees.loc[100, 'ROC-AUC']:.3f} with 100, "
+            f"{trees.loc[800, 'ROC-AUC']:.3f} with 800: no real gain beyond about 100.")
 
 
 # ----- Test set (notebook 2.8, 2.12-2.14) -----
@@ -362,7 +361,7 @@ with calibration:
         ui.legend([("box", ui.ORANGE, "With class weights (ours)"), ("box", ui.GREY_DARK, "Without class weights (Manu's route)"),
                    ("dash", ui.TEXT, f"Our line {line:.2f}")])
         ui.show(default + lines + bestDots + bestText, height=280)
-        ui.caption(f"With class weights the best line is {results['bestThreshold']:.2f}, close to {line:.2f}; without them it is "
+        ui.caption(f"Our line {line:.2f} is the best F1 with class weights (standard 0.5: F1 {results['f1ByThreshold'][0.5]:.3f}); without them the best line is "
                    f"{results['unweightedThreshold']:.2f}. Both flag people at about the same real chance "
                    f"({results['thresholdAsProbability']:.1%} vs {results['unweightedAsProbability']:.1%}), so weights vs line is a "
                    "technical detail. Where to draw the line is a business decision: **Threshold & costs**.")
